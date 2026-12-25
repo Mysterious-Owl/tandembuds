@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Threading;
 using System.Windows;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using TandemBuds;
@@ -116,6 +117,24 @@ static class Tests
         Check("20% once", false, b.Update("L", new Cell { Battery = 20 }));
         Check("10% warns", true, b.Update("L", new Cell { Battery = 10 }));
         Check("charging quiet", false, b.Update("L", new Cell { Battery = 10, Charging = true }));
+        Check("describe shortcut", "Ctrl+Alt+A", Hotkeys.Describe(ModifierKeys.Control | ModifierKeys.Alt, Key.A));
+        Check("Shift is not enough", null, Hotkeys.Describe(ModifierKeys.Shift, Key.A));
+        Check("Ctrl still held", null, Hotkeys.Describe(ModifierKeys.Control, Key.LeftCtrl));
+        Check("bad shortcut", null, Hotkeys.Parse("Ctrl+Nonsense"));
+        foreach (Key k in new[] { Key.A, Key.D5, Key.F9, Key.Up, Key.OemComma, Key.Space, Key.NumPad3 })
+        {
+            string text = Hotkeys.Describe(ModifierKeys.Control | ModifierKeys.Windows, k);
+            KeyGesture g = text == null ? null : Hotkeys.Parse(text);
+            Check("reads back " + text, k, g == null ? Key.None : g.Key);
+        }
+        using (var keys = new Hotkeys())
+        using (var others = new Hotkeys())
+        {
+            Check("register", true, keys.Set("a", "Ctrl+Alt+Shift+F11"));
+            Check("taken by another", false, others.Set("a", "Ctrl+Alt+Shift+F11"));
+            keys.Set("a", "");
+            Check("free again", true, others.Set("a", "Ctrl+Alt+Shift+F11"));
+        }
         Console.WriteLine(failed == 0 ? "All passed" : failed + " failed");
     }
 
@@ -129,6 +148,8 @@ static class Tests
                 Left = new Cell { Battery = 90 }, Right = new Cell { Battery = 20 }, Case = new Cell { Battery = 60, Charging = true }, LeftInEar = true
             });
             v.Get<System.Windows.Controls.Slider>("Volume").Value = 54;
+            v.Get<System.Windows.Controls.Button>("KeyConnect").Content = "Ctrl+Alt+A";
+            v.Get<System.Windows.Controls.Button>("KeyBattery").Content = "Ctrl+Alt+B";
             v.Window.Left = -5000; v.Window.ShowActivated = false; v.Window.Show(); v.Window.UpdateLayout();
             var bmp = new RenderTargetBitmap((int)(v.Window.ActualWidth * 2), (int)(v.Window.ActualHeight * 2), 192, 192, PixelFormats.Pbgra32);
             bmp.Render(v.Window);

@@ -12,6 +12,7 @@ Run `dist\TandemBuds.exe` and click the earbuds icon in the tray (it may be unde
 | Connect, disconnect, volume, use for sound | If a paired phone runs TandemBuds, Connect asks it to let the AirPods go. |
 | Switch sound here on connect | Off by default. |
 | Keep mic off AirPods | Off by default. Avoids the drop to call-quality sound by using another mic. |
+| Keyboard shortcuts | Ctrl+Alt+A connects or disconnects, Ctrl+Alt+B shows the battery. Click one in the panel to change it or turn it off. |
 | Start with Windows | Off by default. |
 
 ## Not included

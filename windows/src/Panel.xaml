@@ -77,6 +77,15 @@
         <CheckBox x:Name="LaptopMic" Content="Keep mic off AirPods (better sound)"/>
         <CheckBox x:Name="Popups" Content="Show battery pop-ups"/>
         <CheckBox x:Name="Startup" Content="Start with Windows"/>
+        <DockPanel Margin="0,8,0,0">
+          <Button x:Name="KeyConnect" DockPanel.Dock="Right" MinWidth="120" Padding="10,5" AutomationProperties.Name="Shortcut to connect or disconnect"/>
+          <TextBlock Text="Connect or disconnect" VerticalAlignment="Center"/>
+        </DockPanel>
+        <DockPanel Margin="0,6,0,0">
+          <Button x:Name="KeyBattery" DockPanel.Dock="Right" MinWidth="120" Padding="10,5" AutomationProperties.Name="Shortcut to show battery"/>
+          <TextBlock Text="Show battery" VerticalAlignment="Center"/>
+        </DockPanel>
+        <TextBlock x:Name="KeyHint" Text="Click a shortcut to change it." FontSize="11" Foreground="{DynamicResource Dim}" Margin="0,4,0,6" TextWrapping="Wrap"/>
         <UniformGrid Rows="1" Margin="-4,8,-4,0">
           <Button x:Name="SoundSettings" Margin="4,0" Content="Sound settings"/>
           <Button x:Name="Quit" Margin="4,0" Content="Quit"/>

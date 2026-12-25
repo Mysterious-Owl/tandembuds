@@ -23,6 +23,8 @@ import android.content.pm.ServiceInfo
 import android.media.AudioManager
 import android.os.Build
 import android.os.SystemClock
+import android.telecom.TelecomManager
+import android.telephony.TelephonyManager
 import android.util.Log
 import android.view.KeyEvent
 import kotlinx.coroutines.CancellationException
@@ -37,6 +39,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 import org.lsposed.hiddenapibypass.HiddenApiBypass
 import java.io.IOException
 
@@ -58,6 +61,20 @@ class PodService : Service() {
     private var volumeLowered = 0
     private var restoreJob: Job? = null
 
+    private lateinit var card: CaseCard
+    private var caseChecked = false
+    private var gestureJob: Job? = null
+    private var sleepPausedAt: Long? = null
+
+    /** Covers every SIM. Only delivered once the phone permission is given. */
+    private val calls = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) {
+            gestureJob?.cancel()
+            if (i.getStringExtra(TelephonyManager.EXTRA_STATE) == TelephonyManager.EXTRA_STATE_RINGING && options.headGestures)
+                gestureJob = main.launch { answerWithHead() }
+        }
+    }
+
     private val disconnects = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
             val d = i.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
@@ -70,6 +87,8 @@ class PodService : Service() {
     override fun onCreate() {
         audio = getSystemService(AudioManager::class.java)
         options = Options(this)
+        card = CaseCard(this)
+        registerReceiver(calls, IntentFilter(TelephonyManager.ACTION_PHONE_STATE_CHANGED), RECEIVER_EXPORTED)
         getSystemService(NotificationManager::class.java)
             .createNotificationChannel(NotificationChannel(CHANNEL, "Connection", NotificationManager.IMPORTANCE_LOW))
         registerReceiver(disconnects, IntentFilter(BluetoothDevice.ACTION_ACL_DISCONNECTED), RECEIVER_EXPORTED)
@@ -98,12 +117,14 @@ class PodService : Service() {
         Pods.sender = null
         restoreVolume()
         unregisterReceiver(disconnects)
+        unregisterReceiver(calls)
+        card.hide()
         try { if (Pods.canScan(this)) scanner()?.stopScan(caseScan) } catch (_: IllegalStateException) {}
         socket?.closeQuietly()
         try { server?.close() } catch (_: IOException) {}
         io.cancel()
         main.cancel()
-        Pods.state.update { it.copy(link = if (it.link == Connection.FAILED) Connection.FAILED else Connection.DISCONNECTED, worn = null) }
+        Pods.state.update { it.copy(link = if (it.link == Connection.FAILED) Connection.FAILED else Connection.DISCONNECTED, worn = null, inCase = null) }
         publish()
     }
 
@@ -169,6 +190,7 @@ class PodService : Service() {
         socket = s
         var answered = false
         var setup: Job? = null
+        Pods.state.update { it.copy(motionService = null) }
         // connect() and read() have no timeout of their own; closing the socket ends them.
         val watchdog = io.launch { delay(12_000); if (!answered) s.closeQuietly() }
         try {
@@ -191,7 +213,14 @@ class PodService : Service() {
                 }
                 val frame = buffer.copyOf(n)
                 Aap.describe(frame)?.let { Log.i(Pods.TAG, it) }
+                val turn = Motion.sample(frame, Pods.state.value.motionService)
+                if (turn != null) { Pods.motion.tryEmit(Triple(turn.first, turn.second, SystemClock.elapsedRealtime())); continue }
+                Motion.service(frame)?.let { id ->
+                    Log.i(Pods.TAG, "Head motion is service $id")
+                    Pods.state.update { it.copy(motionService = id) }
+                }
                 Pods.state.update { Aap.reduce(it, frame) }
+                if (Aap.fellAsleep(frame)) main.launch { onAsleep() }
                 Aap.speech(frame)?.let { main.launch { onSpeech(it) } }
             }
         } catch (e: IOException) {
@@ -211,7 +240,7 @@ class PodService : Service() {
                 for (f in Aap.setup) { write(s, listOf(f)); delay(100) }
                 delay(500)
                 val now = Pods.state.value
-                if (now.mode != null && now.left ?: now.right != null) return
+                if (now.mode != null && now.left ?: now.right != null) { write(s, listOf(Motion.askServices)); return }
                 Log.i(Pods.TAG, "No settings yet after try ${attempt + 1}")
             }
         } catch (e: IOException) { Log.w(Pods.TAG, "Setup failed: ${e.message}") }
@@ -234,7 +263,38 @@ class PodService : Service() {
                 press(if (action == EarTracker.Action.PAUSE) KeyEvent.KEYCODE_MEDIA_PAUSE else KeyEvent.KEYCODE_MEDIA_PLAY)
             }
         }
+        card.update(s)
+        // With both buds out of the ears and one in the case, the AirPods can only have connected because the case was opened.
+        if (!caseChecked && s.link == Connection.READY && s.inCase != null && (s.left ?: s.right) != null) {
+            caseChecked = true
+            if (s.worn == 0 && s.inCase > 0 && options.casePopup) card.show(s)
+        }
         publish()
+    }
+
+    private fun onAsleep() {
+        val now = SystemClock.elapsedRealtime()
+        // The AirPods may repeat this; do not stop music that was started again on purpose.
+        if (sleepPausedAt.let { it != null && now - it < 5 * 60_000 } || !audio.isMusicActive) return
+        sleepPausedAt = now
+        Log.i(Pods.TAG, "Asleep, pausing")
+        press(KeyEvent.KEYCODE_MEDIA_PAUSE)
+    }
+
+    /** Nod answers, shake declines. Cancelled as soon as the call stops ringing. */
+    @Suppress("DEPRECATION") // The replacement is only for the phone's own calling app.
+    private suspend fun answerWithHead() {
+        if (!Pods.canAnswerCalls(this) || (Pods.state.value.worn ?: 0) == 0) return
+        // Another call may be active: answering or declining would then act on the wrong one.
+        fun onlyRinging() = audio.mode == AudioManager.MODE_RINGTONE
+        withTimeoutOrNull(1_500) { while (!onlyRinging()) delay(100) } ?: return
+        val gesture = Pods.awaitGesture(30_000)
+        Log.i(Pods.TAG, "Call: $gesture")
+        if (gesture == null || !onlyRinging()) return
+        val telecom = getSystemService(TelecomManager::class.java)
+        try {
+            if (gesture == Gesture.NOD) telecom.acceptRingingCall() else telecom.endCall()
+        } catch (e: SecurityException) { Log.w(Pods.TAG, "Not allowed to control the call", e) }
     }
 
     private fun press(key: Int) {

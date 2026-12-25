@@ -13,6 +13,20 @@ enum class Connection { DISCONNECTED, CONNECTING, READY, FAILED }
 data class Battery(val percent: Int, val charging: Boolean, val remembered: Boolean = false)
 data class Eq(val on: Boolean, val low: Int, val mid: Int, val high: Int)
 
+/** Settings that are one number on the AirPods. Switches use 1 for on and 2 for off. */
+enum class Setting(val id: Int, val allowed: IntRange) {
+    /** 0 is the default, 1 and 2 are slower. */
+    PRESS_SPEED(0x17, 0..2),
+    /** 0 is the default, 1 and 2 are shorter. */
+    HOLD_TIME(0x18, 0..2),
+    ONE_BUD_NOISE_CANCELLATION(0x1B, 1..2),
+    TONE_VOLUME(0x1F, 0..100),
+    /** 3: one press mutes and two end the call. 2: the other way round. */
+    CALL_PRESSES(0x24, 2..3),
+    PERSONALIZED_VOLUME(0x26, 1..2),
+    SLEEP_DETECTION(0x35, 1..2),
+}
+
 /** Everything known about the AirPods. A null setting has not been reported, so its control stays hidden. */
 data class PodState(
     val link: Connection = Connection.DISCONNECTED,
@@ -21,6 +35,7 @@ data class PodState(
     val right: Battery? = null,
     val case: Battery? = null,
     val worn: Int? = null,
+    val inCase: Int? = null,
     val mode: Mode? = null,
     /** Asked for but not yet confirmed by the AirPods. */
     val pendingMode: Mode? = null,
@@ -28,6 +43,9 @@ data class PodState(
     val adaptiveNoise: Int? = null,
     val conversation: Boolean? = null,
     val eq: Eq? = null,
+    val settings: Map<Setting, Int> = emptyMap(),
+    /** The AirPods' head motion stream, if they offer one. */
+    val motionService: Int? = null,
 ) {
     val shownMode get() = pendingMode ?: mode
 }
@@ -45,7 +63,10 @@ object Aap {
     private const val BATTERY = 0x04
     private const val EARS = 0x06
     private const val CONTROL = 0x09
+    private const val RENAME = 0x1A
+    private const val INFO = 0x1D
     private const val SPEECH = 0x4B
+    private const val SLEEP = 0x57
     private const val EQ = 0x63
 
     private const val LISTEN_MODE = 0x0D
@@ -66,6 +87,13 @@ object Aap {
     fun setConversation(on: Boolean) = listOf(control(CONVERSATION, if (on) 1 else 2))
     /** [level] 100 blocks the most noise; AirPods count the other way round. */
     fun setAdaptiveNoise(level: Int) = listOf(control(ADAPTIVE_NOISE, 100 - level.coerceIn(0, 100)))
+    fun set(s: Setting, value: Int) = listOf(
+        // This one has an extra byte before its value.
+        if (s == Setting.CALL_PRESSES) bytes(4, 0, 4, 0, CONTROL, 0, s.id, 0x20, value, 0, 0) else control(s.id, value)
+    )
+    /** [name] must be 1 to [MAX_NAME] bytes long. */
+    fun rename(name: String) = name.toByteArray().let { listOf(bytes(4, 0, 4, 0, RENAME, 0, 1, it.size, 0) + it) }
+    const val MAX_NAME = 63
     fun setEq(e: Eq) = listOf(
         bytes(4, 0, 4, 0, EQ, 0, 5, 0, 1, if (e.on) 2 else 1, e.low.coerceIn(0, 100), e.mid.coerceIn(0, 100), e.high.coerceIn(0, 100))
     )
@@ -75,15 +103,20 @@ object Aap {
         val (type, p) = message(frame) ?: return s
         return when (type) {
             BATTERY -> battery(s, p)
-            // Two bytes, one per bud: 0 is in the ear.
-            EARS -> if (p.size < 2) s else s.copy(worn = p.take(2).count { it == 0 })
+            // Two bytes, one per bud: 0 is in the ear, 2 is in the case.
+            EARS -> if (p.size < 2) s else s.copy(worn = p.take(2).count { it == 0 }, inCase = p.take(2).count { it == 2 })
+            INFO -> name(p)?.let { s.copy(name = it) } ?: s
             CONTROL -> if (p.size < 2) s else when (p[0]) {
                 LISTEN_MODE -> Mode.entries.find { it.wire == p[1] }?.let {
                     s.copy(mode = it, pendingMode = s.pendingMode.takeIf { p -> p != it })
                 } ?: s
                 CONVERSATION -> if (p[1] in 1..2) s.copy(conversation = p[1] == 1) else s
                 ADAPTIVE_NOISE -> s.copy(adaptiveNoise = 100 - p[1].coerceIn(0, 100))
-                else -> s
+                else -> {
+                    val setting = Setting.entries.find { it.id == p[0] }
+                    val value = if (setting == Setting.CALL_PRESSES) p.getOrNull(2) else p[1]
+                    if (setting != null && value != null && value in setting.allowed) s.copy(settings = s.settings + (setting to value)) else s
+                }
             }
             // Here 1 means off and 2 means on, unlike the other settings.
             EQ -> if (p.size < 7 || p[3] !in 1..2) s
@@ -125,10 +158,21 @@ object Aap {
         }
     }
 
+    /** Whether the AirPods report that the wearer fell asleep. They only send this while the setting is on. */
+    fun fellAsleep(frame: ByteArray) = message(frame)?.first == SLEEP
+
+    /** The name in the AirPods' description of themselves: five bytes, then texts that each end with a zero. */
+    private fun name(p: List<Int>): String? {
+        if (p.size < 7 || p[4] != 0) return null
+        val text = p.drop(5).takeWhile { it != 0 }
+        if (text.isEmpty() || text.size > 127 || text.any { it < 0x20 }) return null
+        return String(text.map { it.toByte() }.toByteArray())
+    }
+
     /** For the log. Only the settings this app uses, so names, serial numbers and keys never end up there. */
     fun describe(frame: ByteArray): String? {
         val (type, _) = message(frame) ?: return null
-        return if (type in listOf(BATTERY, EARS, CONTROL, SPEECH, EQ)) "< " + frame.drop(4).joinToString(" ") { "%02X".format(it) } else null
+        return if (type in listOf(BATTERY, EARS, CONTROL, SPEECH, SLEEP, EQ)) "< " + frame.drop(4).joinToString(" ") { "%02X".format(it) } else null
     }
 
     private fun battery(s: PodState, p: List<Int>): PodState {

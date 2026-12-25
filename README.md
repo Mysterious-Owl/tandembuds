@@ -10,11 +10,16 @@ Use AirPods properly on a Windows laptop and an Android phone. Two small, free a
 | Low battery alerts at 20% and 10% | Yes | No |
 | Noise Cancellation, Adaptive, Transparency | No | Yes |
 | Conversation Awareness and equalizer | No | Yes, if the AirPods report them |
+| Personalized volume, noise cancelling with one bud, tone volume | No | Yes, if the AirPods report them |
+| Press speed, press and hold time, call presses | No | Yes, if the AirPods report them |
+| Pause when you fall asleep | No | Yes, if the AirPods report it |
+| Nod to answer a call, shake your head to decline | No | Yes, phone calls only |
+| Rename the AirPods | No | Yes |
 | Bring the AirPods to this device | Yes (Connect) | Yes (Use on this phone) |
 | Send the AirPods to the other device | No | Yes (Switch to laptop) |
 | Disconnect, choose sound output | Yes | Use the phone's settings |
-| Pop-up when the case opens | Yes | No |
-| Quick access | Tray icon | Quick Settings tile, widget |
+| Pop-up when the case opens | Yes | Yes, off by default |
+| Quick access | Tray icon, keyboard shortcuts | Quick Settings tile, widget |
 | Needs | Windows 11 | Android 17, no root |
 
 ![TandemBuds on Windows](windows/screenshot.png)
@@ -26,9 +31,11 @@ Use AirPods properly on a Windows laptop and an Android phone. Two small, free a
 Early version, made for AirPods 5, a Windows 11 laptop and a Galaxy S25. Other models may work but have not been tried.
 
 - **Windows:** battery, connecting and disconnecting were checked with real AirPods. Auto-pause and the case pop-up have only
-  been checked with automated tests.
+  been checked with automated tests. The "Show battery" shortcut was checked on the laptop, the connect one was not.
 - **Android:** bud battery, in-ear status and all four noise modes were checked with AirPods 5 on the S25.
-  Conversation Awareness, the equalizer, auto-pause and the case level have not been.
+  So were press and hold time and call presses, which the AirPods kept after reconnecting. The AirPods send head motion, but
+  nods and shakes have only been checked with recordings from other AirPods. Conversation Awareness, the equalizer, auto-pause,
+  the case level, the case pop-up, sleep detection, renaming and the other AirPods settings have not been checked.
 - **Switching between the two:** checked in both directions from the phone app. It takes about 4 to 5 seconds.
 
 ## Get started

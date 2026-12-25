@@ -4,6 +4,12 @@ Controls AirPods from an Android 17 phone without root. Made for a Galaxy S25 (O
 
 - Battery for each bud and the case, noise control modes, Adaptive strength, Conversation Awareness and equalizer.
   A control appears only if the AirPods report that setting.
+- AirPods settings: personalized volume, noise cancelling with one bud, tone volume, press speed, press and hold time, what a
+  press does during a call, and pausing when you fall asleep.
+- Rename the AirPods with the pencil next to their name. Bluetooth settings can keep showing the old name.
+- Nod to answer a phone call or shake your head to decline. Off by default because it needs the Phone permission. "Try it" tests
+  your movements without a call. It does not work for calls in apps such as WhatsApp.
+- A battery pop-up when the case opens. Off by default because it needs permission to show over other apps.
 - Pauses when a bud comes out and plays again when it goes back.
 - Lowers music while you talk.
 - A home screen widget and a Quick Settings tile ("AirPods mode") to change mode or bring the AirPods here. Add both from the app.
@@ -15,7 +21,7 @@ Controls AirPods from an Android 17 phone without root. Made for a Galaxy S25 (O
 The app starts when the AirPods connect to the phone and stops when they disconnect. It has no internet permission.
 Only one app can hold the AirPods control connection, so remove CAPod and LibrePods first.
 
-It does not improve the call microphone, and it does not show a pop-up when the case opens.
+It does not improve the call microphone.
 
 ## Build and install
 
@@ -28,7 +34,7 @@ The APK is signed with this PC's debug key. A build from another PC needs the ol
 
 ## Credits and licence
 
-The code is new, but the protocol knowledge comes from [CAPod](https://github.com/d4rken-org/capod) and
+The nod and shake detection and its test recordings come from CAPod. The other code is new, but the protocol knowledge comes from [CAPod](https://github.com/d4rken-org/capod) and
 [LibrePods](https://github.com/librepods-org/librepods), which are GPL-3.0. TandemBuds for Android is GPL-3.0 too (see [LICENSE](../LICENSE)).
 It uses [AndroidHiddenApiBypass](https://github.com/LSPosed/AndroidHiddenApiBypass) (Apache 2.0).
 Apple does not document this protocol, so an AirPods firmware update could break it.

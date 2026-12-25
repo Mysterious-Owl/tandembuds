@@ -17,10 +17,14 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import org.lsposed.hiddenapibypass.HiddenApiBypass
 
@@ -59,6 +63,30 @@ object Pods {
     fun setAdaptiveNoise(level: Int) { state.update { it.copy(adaptiveNoise = level) }; send(Aap.setAdaptiveNoise(level)) }
     fun setEq(e: Eq) { state.update { it.copy(eq = e) }; send(Aap.setEq(e)) }
 
+    fun set(s: Setting, value: Int) { state.update { it.copy(settings = it.settings + (s to value)) }; send(Aap.set(s, value)) }
+    fun rename(name: String) { state.update { it.copy(name = name) }; send(Aap.rename(name)) }
+
+    /** Head rotation from the AirPods: horizontal, vertical and when it arrived. */
+    val motion = MutableSharedFlow<Triple<Int, Int, Long>>(extraBufferCapacity = 64)
+    private val watching = Mutex()
+    private var motionRequests = 0
+
+    /** Watches for a nod or head shake; null if neither came in time. The stream only runs meanwhile. */
+    suspend fun awaitGesture(ms: Long): Gesture? = watching.withLock {
+        val service = state.value.motionService ?: return null
+        val detector = GestureDetector()
+        var samples = 0
+        try {
+            send(listOf(Motion.control(service, ++motionRequests, start = true)))
+            withTimeoutOrNull(ms) { motion.mapNotNull { (h, v, at) -> samples++; detector.add(h, v, at) }.first() }
+        } finally {
+            Log.i(TAG, "Head motion: $samples samples")
+            send(listOf(Motion.control(service, ++motionRequests, start = false)))
+        }
+    }
+
+    fun canAnswerCalls(c: Context) = CALL_PERMISSIONS.all { granted(c, it) }
+    val CALL_PERMISSIONS = arrayOf(Manifest.permission.READ_PHONE_STATE, Manifest.permission.ANSWER_PHONE_CALLS)
     fun canUseBluetooth(c: Context) = granted(c, Manifest.permission.BLUETOOTH_CONNECT)
     fun canScan(c: Context) = granted(c, Manifest.permission.BLUETOOTH_SCAN)
     private fun granted(c: Context, p: String) = c.checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED
@@ -162,14 +190,17 @@ class Options(c: Context) {
     private val p = c.getSharedPreferences("options", Context.MODE_PRIVATE)
     var autoPause by Flag("autoPause")
     var quietWhenTalking by Flag("quietWhenTalking")
+    // Off until turned on, because they need extra permissions.
+    var casePopup by Flag("casePopup", false)
+    var headGestures by Flag("headGestures", false)
 
     /** The case only reports while a bud is inside, so its level is kept for the next connection. */
     var lastCase: Battery?
         get() = p.getInt("lastCase", -1).takeIf { it >= 0 }?.let { Battery(it, charging = false, remembered = true) }
         set(b) { if (b != null && b.percent != p.getInt("lastCase", -1)) p.edit().putInt("lastCase", b.percent).apply() }
 
-    private inner class Flag(val key: String) {
-        operator fun getValue(o: Any?, k: Any?) = p.getBoolean(key, true)
+    private inner class Flag(val key: String, val default: Boolean = true) {
+        operator fun getValue(o: Any?, k: Any?) = p.getBoolean(key, default)
         operator fun setValue(o: Any?, k: Any?, v: Boolean) = p.edit().putBoolean(key, v).apply()
     }
 }

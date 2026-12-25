@@ -31,6 +31,8 @@ namespace TandemBuds
 
         // Used only on the UI thread.
         View panel, card;
+        Hotkeys hotkeys;
+        string recording; // The shortcut being changed.
         Forms.NotifyIcon tray;
         AudioState state = new AudioState();
         PodStatus pods;
@@ -59,6 +61,14 @@ namespace TandemBuds
             panel = new View(false);
             card = new View(true);
             WirePanel();
+            hotkeys = new Hotkeys();
+            hotkeys.Pressed += OnShortcut;
+            foreach (string name in ShortcutNames)
+            {
+                string key = name;
+                panel.Get<Button>(key).Click += delegate { StopRecording(); Record(key); };
+                ApplyShortcut(key);
+            }
             cardTimer.Tick += delegate { cardTimer.Stop(); card.Window.Hide(); };
             card.Window.MouseLeftButtonUp += delegate { card.Window.Hide(); OpenPanel(); };
 
@@ -78,13 +88,18 @@ namespace TandemBuds
         {
             scanner.Stop();
             if (tray != null) tray.Dispose();
+            if (hotkeys != null) hotkeys.Dispose();
             base.OnExit(e);
         }
 
         void WirePanel()
         {
             panel.Window.Deactivated += delegate { HidePanel(); };
-            panel.Window.PreviewKeyDown += (s, e) => { if (e.Key == Key.Escape) HidePanel(); };
+            panel.Window.PreviewKeyDown += (s, e) =>
+            {
+                if (recording != null) { e.Handled = true; OnRecordedKey(e.Key == Key.System ? e.SystemKey : e.Key); }
+                else if (e.Key == Key.Escape) HidePanel();
+            };
             panel.Window.Closing += (s, e) => { e.Cancel = true; HidePanel(); };
 
             foreach (string name in new[] { "AutoPause", "AutoSwitch", "LaptopMic", "Popups" })
@@ -107,22 +122,74 @@ namespace TandemBuds
                 float v = (float)volume.Value / 100;
                 jobs.Add(() => audio.SetVolume(v));
             };
-            panel.Get<Button>("Connect").Click += delegate
-            {
-                bool connect = !state.Connected;
-                int mine = Interlocked.Increment(ref request);
-                StartConnecting(connect);
-                jobs.Add(() => audio.SetConnected(connect));
-                // If a phone has them, ask it to let go, then try once more.
-                if (connect) ThreadPool.QueueUserWorkItem(delegate
-                {
-                    try { if (Link.Ask("release")) { Thread.Sleep(700); jobs.Add(() => ConnectIfNeeded(mine)); } }
-                    catch (Exception) { /* Bluetooth is off; the first attempt reports that. */ }
-                });
-            };
+            panel.Get<Button>("Connect").Click += delegate { ToggleConnection(); };
             panel.Get<Button>("UseOutput").Click += delegate { error = null; jobs.Add(() => audio.MakeDefaultOutput()); };
             panel.Get<Button>("SoundSettings").Click += delegate { Process.Start("ms-settings:sound"); };
             panel.Get<Button>("Quit").Click += delegate { Shutdown(); };
+        }
+
+        void ToggleConnection()
+        {
+            bool connect = !state.Connected;
+            int mine = Interlocked.Increment(ref request);
+            StartConnecting(connect);
+            jobs.Add(() => audio.SetConnected(connect));
+            // If a phone has them, ask it to let go, then try once more.
+            if (connect) ThreadPool.QueueUserWorkItem(delegate
+            {
+                try { if (Link.Ask("release")) { Thread.Sleep(700); jobs.Add(() => ConnectIfNeeded(mine)); } }
+                catch (Exception) { /* Bluetooth is off; the first attempt reports that. */ }
+            });
+        }
+
+        // ---- keyboard shortcuts ----
+
+        static readonly string[] ShortcutNames = { "KeyConnect", "KeyBattery" };
+
+        void OnShortcut(string name)
+        {
+            bool busy = DateTime.UtcNow < busyUntil;
+            if (name == "KeyConnect" && state.Paired && !busy) { ToggleConnection(); busy = true; }
+            ShowCard(!state.Paired ? "Not paired with this laptop"
+                : busy ? (wantConnected ? "Connecting…" : "Disconnecting…")
+                : state.Connected ? "Connected" : "Not connected", true);
+        }
+
+        void Record(string name)
+        {
+            recording = name;
+            // Lets the current shortcuts be pressed here too.
+            foreach (string n in ShortcutNames) hotkeys.Set(n, null);
+            panel.Get<Button>(name).Content = "Press keys…";
+            panel.Get<TextBlock>("KeyHint").Text = "Use Ctrl, Alt or Win with another key. Backspace turns it off, Esc cancels.";
+        }
+
+        void OnRecordedKey(Key key)
+        {
+            string name = recording;
+            if (key == Key.Escape) { StopRecording(); return; }
+            string shortcut = Keyboard.Modifiers == ModifierKeys.None && (key == Key.Back || key == Key.Delete) ? "" : Hotkeys.Describe(Keyboard.Modifiers, key);
+            if (shortcut == null) return;
+            foreach (string other in ShortcutNames)
+                if (other != name && shortcut.Length > 0 && settings.Shortcut(other) == shortcut) { panel.Get<TextBlock>("KeyHint").Text = shortcut + " is already one of these shortcuts."; return; }
+            if (!hotkeys.Set(name, shortcut)) { panel.Get<TextBlock>("KeyHint").Text = "Another app uses " + shortcut + ". Try a different one."; return; }
+            settings.SetShortcut(name, shortcut);
+            StopRecording();
+        }
+
+        void StopRecording()
+        {
+            if (recording == null) return;
+            recording = null;
+            panel.Get<TextBlock>("KeyHint").Text = "Click a shortcut to change it.";
+            foreach (string n in ShortcutNames) ApplyShortcut(n);
+        }
+
+        void ApplyShortcut(string name)
+        {
+            string shortcut = settings.Shortcut(name);
+            bool ok = hotkeys.Set(name, shortcut);
+            panel.Get<Button>(name).Content = shortcut.Length == 0 ? "Off" : ok ? shortcut : shortcut + " (taken)";
         }
 
         void OpenPanel()
@@ -135,6 +202,7 @@ namespace TandemBuds
 
         void HidePanel()
         {
+            StopRecording();
             if (!panel.Window.IsVisible) return;
             hiddenAt = DateTime.UtcNow;
             panel.Window.Hide();
@@ -253,9 +321,9 @@ namespace TandemBuds
 
         bool Fresh { get { return DateTime.UtcNow - podsAt < FreshFor; } }
 
-        void ShowCard(string message)
+        void ShowCard(string message, bool asked = false)
         {
-            if (!settings["Popups"] || panel.Window.IsVisible) return;
+            if (!settings["Popups"] && !asked || panel.Window.IsVisible) return;
             card.ShowStatus(state.Name, message, pods);
             card.ShowByTray();
             cardTimer.Stop();

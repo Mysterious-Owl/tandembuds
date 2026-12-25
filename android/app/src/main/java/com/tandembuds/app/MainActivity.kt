@@ -35,6 +35,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private var allowed by mutableStateOf(false)
@@ -69,7 +70,10 @@ private fun Screen(allowed: Boolean, recheck: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Column {
-            Text(s.name, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(s.name, Modifier.weight(1f), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
+                if (s.link == Connection.READY) Rename(s.name)
+            }
             Text(
                 when (s.link) {
                     Connection.READY -> when (s.worn) { 2 -> "Connected · both in ear"; 1 -> "Connected · one in ear"; else -> "Connected" }
@@ -85,7 +89,7 @@ private fun Screen(allowed: Boolean, recheck: () -> Unit) {
             s.link == Connection.READY -> Controls(s)
             s.link != Connection.CONNECTING -> NotConnected(s.link)
         }
-        Behaviour()
+        Behaviour(s)
         if (allowed) Shortcuts()
     }
 }
@@ -163,6 +167,72 @@ private fun Controls(s: PodState) {
             }
         }
     }
+    OnTheAirPods(s)
+}
+
+@Composable
+private fun Rename(now: String) {
+    var open by remember { mutableStateOf(false) }
+    IconButton({ open = true }) { Icon(Icons.Rounded.Edit, "Rename AirPods") }
+    if (!open) return
+    var name by remember { mutableStateOf(now) }
+    val clean = name.trim()
+    AlertDialog(
+        onDismissRequest = { open = false },
+        title = { Text("Rename AirPods") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedTextField(name, { name = it }, singleLine = true)
+                Text("Saved on the AirPods. Bluetooth settings on your devices can keep showing the old name.", style = MaterialTheme.typography.bodySmall)
+            }
+        },
+        confirmButton = {
+            TextButton({ Pods.rename(clean); open = false },
+                enabled = clean.toByteArray().size in 1..Aap.MAX_NAME && clean.none(Char::isISOControl)) { Text("Save") }
+        },
+        dismissButton = { TextButton({ open = false }) { Text("Cancel") } },
+    )
+}
+
+/** Settings kept on the AirPods. Each one only appears if the AirPods report it. */
+@Composable
+private fun OnTheAirPods(s: PodState) {
+    if (Setting.entries.none { it in s.settings }) return
+    Section("AirPods settings") {
+        s.settings[Setting.PERSONALIZED_VOLUME]?.let {
+            Toggle("Personalized volume", "Adjusts the volume to your surroundings", it == 1) { on -> Pods.set(Setting.PERSONALIZED_VOLUME, if (on) 1 else 2) }
+        }
+        s.settings[Setting.ONE_BUD_NOISE_CANCELLATION]?.let {
+            Toggle("Noise cancelling with one AirPod", "When only one is in your ear", it == 1) { on -> Pods.set(Setting.ONE_BUD_NOISE_CANCELLATION, if (on) 1 else 2) }
+        }
+        s.settings[Setting.SLEEP_DETECTION]?.let {
+            Toggle("Pause when I fall asleep", "The AirPods decide when you are asleep", it == 1) { on -> Pods.set(Setting.SLEEP_DETECTION, if (on) 1 else 2) }
+        }
+        s.settings[Setting.TONE_VOLUME]?.let { Level("Tone volume", it, 15) { v -> Pods.set(Setting.TONE_VOLUME, v) } }
+        s.settings[Setting.PRESS_SPEED]?.let {
+            Choice("Press speed", listOf("Default", "Slower", "Slowest"), it) { i -> Pods.set(Setting.PRESS_SPEED, i) }
+        }
+        s.settings[Setting.HOLD_TIME]?.let {
+            Choice("Press and hold time", listOf("Default", "Shorter", "Shortest"), it) { i -> Pods.set(Setting.HOLD_TIME, i) }
+        }
+        s.settings[Setting.CALL_PRESSES]?.let {
+            Choice("One press during a call", listOf("Mutes me", "Ends the call"), 3 - it) { i -> Pods.set(Setting.CALL_PRESSES, 3 - i) }
+            Text("Two presses do the other.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun Choice(title: String, options: List<String>, selected: Int, pick: (Int) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(title)
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+            options.forEachIndexed { i, label ->
+                SegmentedButton(i == selected, { pick(i) }, SegmentedButtonDefaults.itemShape(i, options.size), icon = {}) { Text(label, maxLines = 1) }
+            }
+        }
+    }
 }
 
 @Composable
@@ -196,14 +266,57 @@ private fun Shortcuts() {
 }
 
 @Composable
-private fun Behaviour() {
+private fun Behaviour(s: PodState) {
     val c = LocalContext.current
     val o = remember { Options(c) }
     var pause by remember { mutableStateOf(o.autoPause) }
     var quiet by remember { mutableStateOf(o.quietWhenTalking) }
+    var popup by remember { mutableStateOf(o.casePopup) }
+    var gestures by remember { mutableStateOf(o.headGestures && Pods.canAnswerCalls(c)) }
+    var gesturesRefused by remember { mutableStateOf(false) }
+    val askOverlay = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        popup = Settings.canDrawOverlays(c); o.casePopup = popup
+    }
+    val askCalls = rememberLauncherForActivityResult(RequestMultiplePermissions()) {
+        gestures = Pods.canAnswerCalls(c); o.headGestures = gestures; gesturesRefused = !gestures
+    }
     Section("On this phone") {
         Toggle("Pause when I take one out", "Plays again when you put it back", pause) { pause = it; o.autoPause = it }
         Toggle("Lower music when I talk", "Needs Conversation Awareness", quiet) { quiet = it; o.quietWhenTalking = it }
+        Toggle("Battery pop-up when the case opens", "Shows over other apps", popup) {
+            if (it && !Settings.canDrawOverlays(c))
+                askOverlay.launch(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.fromParts("package", c.packageName, null)))
+            else { popup = it; o.casePopup = it }
+        }
+        Toggle("Answer calls with my head", "Nod to answer, shake to decline. Phone calls only", gestures) {
+            if (it && !Pods.canAnswerCalls(c)) askCalls.launch(Pods.CALL_PERMISSIONS)
+            else { gestures = it; o.headGestures = it }
+        }
+        if (gesturesRefused) Text("Allow the Phone permission in Android's settings for TandemBuds, then turn this on again.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+        if (s.motionService != null) TryGestures()
+    }
+}
+
+/** Lets people practise without a call. */
+@Composable
+private fun TryGestures() {
+    val scope = rememberCoroutineScope()
+    var watching by remember { mutableStateOf(false) }
+    var result by remember { mutableStateOf("") }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        OutlinedButton({
+            watching = true
+            scope.launch {
+                result = when (Pods.awaitGesture(10_000)) {
+                    Gesture.NOD -> "Nod: would answer"
+                    Gesture.SHAKE -> "Shake: would decline"
+                    null -> "No nod or shake noticed"
+                }
+                watching = false
+            }
+        }, enabled = !watching) { Text("Try it") }
+        Text(if (watching) "Nod or shake your head now…" else result)
     }
 }
 
@@ -272,13 +385,13 @@ private fun Toggle(title: String, detail: String, on: Boolean, change: (Boolean)
 
 /** Slider that sends its value once, when released. */
 @Composable
-private fun Level(title: String, value: Int, set: (Int) -> Unit) {
+private fun Level(title: String, value: Int, min: Int = 0, set: (Int) -> Unit) {
     var v by remember(value) { mutableFloatStateOf(value.toFloat()) }
     Column {
         Row {
             Text(title, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
             Text("${v.toInt()}%", style = MaterialTheme.typography.bodyMedium)
         }
-        Slider(v, { v = it }, valueRange = 0f..100f, onValueChangeFinished = { set(v.toInt()) })
+        Slider(v, { v = it }, valueRange = min.toFloat()..100f, onValueChangeFinished = { set(v.toInt()) })
     }
 }

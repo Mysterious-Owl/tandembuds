@@ -28,6 +28,29 @@ class AapTest {
         assertEquals(1, after("04 00 04 00 06 00 00 01").worn)
     }
 
+    @Test fun numberSettings() {
+        fun value(frame: String, s: Setting) = after(frame).settings[s]
+        assertEquals(2, value("04 00 04 00 09 00 17 02 00 00 00", Setting.PRESS_SPEED))
+        assertEquals(80, value("04 00 04 00 09 00 1F 50 50 00 00", Setting.TONE_VOLUME))
+        assertEquals("value is the third byte", 3, value("04 00 04 00 09 00 24 00 03 00 00", Setting.CALL_PRESSES))
+        assertNull("not allowed", value("04 00 04 00 09 00 35 00 00 00 00", Setting.SLEEP_DETECTION))
+        assertArrayEquals(hex("04 00 04 00 09 00 24 20 02 00 00"), Aap.set(Setting.CALL_PRESSES, 2).single())
+        assertArrayEquals(hex("04 00 04 00 09 00 35 01 00 00 00"), Aap.set(Setting.SLEEP_DETECTION, 1).single())
+    }
+
+    @Test fun name() {
+        assertEquals("Pods é", after("04 00 04 00 1D 00 02 D5 00 04 00 50 6F 64 73 20 C3 A9 00 41 00").name)
+        assertEquals("AirPods", after("04 00 04 00 1D 00 02 D5 00 04 00 00 41 00").name)
+        assertArrayEquals(hex("04 00 04 00 1A 00 01 03 00 50 C3 A9"), Aap.rename("Pé").single())
+    }
+
+    @Test fun caseAndSleep() {
+        val s = after("04 00 04 00 06 00 01 02")
+        assertEquals(0 to 1, s.worn to s.inCase)
+        assertTrue(Aap.fellAsleep(hex("04 00 04 00 57 00 01")))
+        assertFalse(Aap.fellAsleep(hex("04 00 04 00 09 00 35 01")))
+    }
+
     @Test fun badFramesChangeNothing() {
         val s = PodState()
         for (f in listOf("04", "01 00 04 00 00 00 01 00", "04 00 04 00 09 00", "04 00 04 00 09 00 0D 09", "04 00 04 00 04 00 03 02 01", "04 00 04 00 63 00 05"))
