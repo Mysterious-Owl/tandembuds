@@ -1,0 +1,11 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/root"
+    android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical"
+    android:background="@drawable/widget_bg" android:padding="12dp">
+    <TextView android:id="@+id/battery" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
+        android:gravity="center" android:textSize="15sp" android:textStyle="bold" android:textColor="@android:color/system_on_surface_light" />
+    <LinearLayout android:id="@+id/modes" android:layout_width="match_parent" android:layout_height="48dp">
+        <TextView android:id="@+id/nc" style="@style/WidgetButton" android:text="Noise cancel" />
+        <TextView android:id="@+id/adaptive" style="@style/WidgetButton" android:text="Adaptive" />
+        <TextView android:id="@+id/transparency" style="@style/WidgetButton" android:text="Transparency" />
+    </LinearLayout>
+</LinearLayout>

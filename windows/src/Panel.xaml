@@ -1,0 +1,87 @@
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="TandemBuds" Width="344" SizeToContent="Height" WindowStyle="None" AllowsTransparency="True" Background="Transparent"
+        ResizeMode="NoResize" ShowInTaskbar="False" Topmost="True" FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="13"
+        Foreground="{DynamicResource Text}" UseLayoutRounding="True">
+  <Window.Resources>
+    <Style TargetType="CheckBox">
+      <Setter Property="Foreground" Value="{DynamicResource Text}"/>
+      <Setter Property="Padding" Value="0,7"/>
+      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="CheckBox">
+        <DockPanel Background="Transparent">
+          <Border x:Name="Track" DockPanel.Dock="Right" Width="36" Height="20" CornerRadius="10" Background="{DynamicResource Track}" VerticalAlignment="Center" BorderThickness="1.5" BorderBrush="Transparent">
+            <Ellipse x:Name="Knob" Width="14" Height="14" Fill="White" HorizontalAlignment="Left" Margin="1.5,0"/>
+          </Border>
+          <ContentPresenter Margin="{TemplateBinding Padding}" VerticalAlignment="Center"/>
+        </DockPanel>
+        <ControlTemplate.Triggers>
+          <Trigger Property="IsChecked" Value="True">
+            <Setter TargetName="Track" Property="Background" Value="{DynamicResource Accent}"/>
+            <Setter TargetName="Knob" Property="HorizontalAlignment" Value="Right"/>
+          </Trigger>
+          <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Track" Property="BorderBrush" Value="{DynamicResource Text}"/></Trigger>
+        </ControlTemplate.Triggers>
+      </ControlTemplate></Setter.Value></Setter>
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+    </Style>
+    <Style TargetType="Button">
+      <Setter Property="Foreground" Value="{DynamicResource Text}"/>
+      <Setter Property="Background" Value="{DynamicResource Tile}"/>
+      <Setter Property="Padding" Value="10,8"/>
+      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
+        <Border x:Name="B" CornerRadius="8" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
+          <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+        </Border>
+        <ControlTemplate.Triggers>
+          <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="B" Property="Opacity" Value="0.8"/></Trigger>
+          <Trigger Property="IsEnabled" Value="False"><Setter TargetName="B" Property="Opacity" Value="0.45"/></Trigger>
+        </ControlTemplate.Triggers>
+      </ControlTemplate></Setter.Value></Setter>
+    </Style>
+    <Style x:Key="SliderSide" TargetType="RepeatButton">
+      <Setter Property="Focusable" Value="False"/>
+      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="RepeatButton">
+        <Border Background="Transparent"><Border Height="4" CornerRadius="2" Background="{TemplateBinding Background}"/></Border>
+      </ControlTemplate></Setter.Value></Setter>
+    </Style>
+    <Style TargetType="Slider">
+      <Setter Property="Height" Value="20"/>
+      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Slider">
+        <Track x:Name="PART_Track">
+          <Track.DecreaseRepeatButton><RepeatButton Style="{StaticResource SliderSide}" Background="{DynamicResource Accent}" Command="Slider.DecreaseLarge"/></Track.DecreaseRepeatButton>
+          <Track.IncreaseRepeatButton><RepeatButton Style="{StaticResource SliderSide}" Background="{DynamicResource Track}" Command="Slider.IncreaseLarge"/></Track.IncreaseRepeatButton>
+          <Track.Thumb><Thumb><Thumb.Template><ControlTemplate TargetType="Thumb">
+            <Ellipse Width="16" Height="16" Fill="White" Stroke="{DynamicResource Track}" StrokeThickness="1"/>
+          </ControlTemplate></Thumb.Template></Thumb></Track.Thumb>
+        </Track>
+      </ControlTemplate></Setter.Value></Setter>
+    </Style>
+  </Window.Resources>
+  <Border Margin="12" CornerRadius="14" Background="{DynamicResource Back}" BorderBrush="{DynamicResource Line}" BorderThickness="1" Padding="16">
+    <Border.Effect><DropShadowEffect BlurRadius="14" ShadowDepth="2" Opacity="0.3"/></Border.Effect>
+    <StackPanel>
+      <TextBlock x:Name="Title" FontSize="17" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+      <TextBlock x:Name="Sub" Foreground="{DynamicResource Dim}" Margin="0,2,0,12" TextWrapping="Wrap"/>
+      <UniformGrid x:Name="Cells" Rows="1" Margin="-4,0"/>
+      <StackPanel x:Name="Controls">
+        <DockPanel x:Name="VolumeRow" Margin="0,14,0,0">
+          <TextBlock Text="Volume" DockPanel.Dock="Left" Margin="0,0,12,0" VerticalAlignment="Center"/>
+          <TextBlock x:Name="VolumeText" DockPanel.Dock="Right" Width="38" TextAlignment="Right" Foreground="{DynamicResource Dim}" VerticalAlignment="Center"/>
+          <Slider x:Name="Volume" Maximum="100" IsMoveToPointEnabled="True" VerticalAlignment="Center" AutomationProperties.Name="AirPods volume"/>
+        </DockPanel>
+        <UniformGrid Rows="1" Margin="-4,14,-4,8">
+          <Button x:Name="Connect" Margin="4,0" Content="Connect"/>
+          <Button x:Name="UseOutput" Margin="4,0" Content="Use for sound"/>
+        </UniformGrid>
+        <CheckBox x:Name="AutoPause" Content="Pause when I take one out"/>
+        <CheckBox x:Name="AutoSwitch" Content="Switch sound here on connect"/>
+        <CheckBox x:Name="LaptopMic" Content="Keep mic off AirPods (better sound)"/>
+        <CheckBox x:Name="Popups" Content="Show battery pop-ups"/>
+        <CheckBox x:Name="Startup" Content="Start with Windows"/>
+        <UniformGrid Rows="1" Margin="-4,8,-4,0">
+          <Button x:Name="SoundSettings" Margin="4,0" Content="Sound settings"/>
+          <Button x:Name="Quit" Margin="4,0" Content="Quit"/>
+        </UniformGrid>
+      </StackPanel>
+    </StackPanel>
+  </Border>
+</Window>

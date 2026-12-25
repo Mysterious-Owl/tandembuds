@@ -1,0 +1,127 @@
+package com.tandembuds.app
+
+/** Noise control modes, with the values AirPods use for them. */
+enum class Mode(val wire: Int, val label: String) {
+    OFF(1, "Off"), NOISE_CANCELLATION(2, "Noise cancel"), ADAPTIVE(4, "Adaptive"), TRANSPARENCY(3, "Transparency")
+}
+
+enum class Link { DISCONNECTED, CONNECTING, READY, FAILED }
+
+data class Battery(val percent: Int, val charging: Boolean)
+data class Eq(val on: Boolean, val low: Int, val mid: Int, val high: Int)
+
+/** Everything known about the AirPods. A null setting has not been reported, so its control stays hidden. */
+data class PodState(
+    val link: Link = Link.DISCONNECTED,
+    val name: String = "AirPods",
+    val left: Battery? = null,
+    val right: Battery? = null,
+    val case: Battery? = null,
+    val worn: Int? = null,
+    val mode: Mode? = null,
+    val adaptiveNoise: Int? = null,
+    val conversation: Boolean? = null,
+    val eq: Eq? = null,
+)
+
+enum class Speech { START, HOLD, STOP }
+
+/**
+ * Apple's private AirPods protocol, as worked out by the LibrePods, MagicPods and CAPod projects.
+ * Frames are 04 00 04 00, then a two-byte message type, then the payload.
+ */
+object Aap {
+    const val PSM = 0x1001
+    const val SERVICE_UUID = "74ec2172-0bad-4d01-8f77-997b2be0722a"
+
+    private const val BATTERY = 0x04
+    private const val EARS = 0x06
+    private const val CONTROL = 0x09
+    private const val SPEECH = 0x4B
+    private const val EQ = 0x63
+
+    private const val LISTEN_MODE = 0x0D
+    private const val CONVERSATION = 0x28
+    private const val ADAPTIVE_NOISE = 0x2E
+    private const val ALLOW_OFF = 0x34
+
+    val handshake = bytes(0, 0, 4, 0, 1, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+    /** Sent after the handshake: subscribe to updates, then unlock Adaptive on newer models. */
+    val setup = listOf(
+        bytes(4, 0, 4, 0, 0x0F, 0, 0xFF, 0xFF, 0xEF, 0xFF),
+        bytes(4, 0, 4, 0, 0x0F, 0, 0xFF, 0xFF, 0xFF, 0xFF),
+        bytes(4, 0, 4, 0, 0x4D, 0, 0xD7, 0, 0, 0, 0, 0, 0, 0),
+    )
+
+    /** AirPods refuse Off unless it has been allowed first. */
+    fun setMode(m: Mode) = listOfNotNull(if (m == Mode.OFF) control(ALLOW_OFF, 1) else null, control(LISTEN_MODE, m.wire))
+    fun setConversation(on: Boolean) = listOf(control(CONVERSATION, if (on) 1 else 2))
+    /** [level] 100 blocks the most noise; AirPods count the other way round. */
+    fun setAdaptiveNoise(level: Int) = listOf(control(ADAPTIVE_NOISE, 100 - level.coerceIn(0, 100)))
+    fun setEq(e: Eq) = listOf(
+        bytes(4, 0, 4, 0, EQ, 0, 5, 0, 1, if (e.on) 2 else 1, e.low.coerceIn(0, 100), e.mid.coerceIn(0, 100), e.high.coerceIn(0, 100))
+    )
+
+    /** The state after [frame], or the same instance when the frame changes nothing we track. */
+    fun reduce(s: PodState, frame: ByteArray): PodState {
+        val (type, p) = message(frame) ?: return s
+        return when (type) {
+            BATTERY -> battery(s, p)
+            // Two bytes, one per bud: 0 is in the ear.
+            EARS -> if (p.size < 2) s else s.copy(worn = p.take(2).count { it == 0 })
+            CONTROL -> if (p.size < 2) s else when (p[0]) {
+                LISTEN_MODE -> Mode.entries.find { it.wire == p[1] }?.let { s.copy(mode = it) } ?: s
+                CONVERSATION -> if (p[1] in 1..2) s.copy(conversation = p[1] == 1) else s
+                ADAPTIVE_NOISE -> s.copy(adaptiveNoise = 100 - p[1].coerceIn(0, 100))
+                else -> s
+            }
+            // Here 1 means off and 2 means on, unlike the other settings.
+            EQ -> if (p.size < 7 || p[3] !in 1..2) s
+                else s.copy(eq = Eq(p[3] == 2, p[4].coerceIn(0, 100), p[5].coerceIn(0, 100), p[6].coerceIn(0, 100)))
+            else -> s
+        }
+    }
+
+    /** Conversation Awareness: whether the wearer started or stopped talking. */
+    fun speech(frame: ByteArray): Speech? {
+        val (type, p) = message(frame) ?: return null
+        if (type != SPEECH) return null
+        val status = when {
+            p.size == 1 -> p[0]
+            p.size == 4 && p[0] == 2 && p[1] == 0 && p[2] == 1 -> p[3]
+            else -> return null
+        }
+        return when (status) {
+            1, 2, 5 -> Speech.START
+            6, 8, 9 -> Speech.STOP
+            else -> Speech.HOLD
+        }
+    }
+
+    private fun battery(s: PodState, p: List<Int>): PodState {
+        if (p.isEmpty()) return s
+        var next = s
+        // Five bytes each: which part, unknown, percent, charging state, unknown.
+        for (e in p.drop(1).chunked(5).take(p[0])) {
+            if (e.size < 5) break
+            // Out-of-range values mean "not reachable"; keep the case's last level, clear a bud's.
+            val b = if (e[2] <= 100 && e[3] != 4) Battery(e[2], e[3] == 1 || e[3] == 5) else null
+            next = when (e[0]) {
+                2 -> next.copy(right = b)
+                4 -> next.copy(left = b)
+                8 -> next.copy(case = b ?: next.case?.copy(charging = false))
+                else -> next
+            }
+        }
+        return next
+    }
+
+    private fun message(f: ByteArray): Pair<Int, List<Int>>? {
+        if (f.size < 6 || f[0].toInt() != 4 || f[1].toInt() != 0) return null
+        val u = f.map { it.toInt() and 0xFF }
+        return (u[4] or (u[5] shl 8)) to u.drop(6)
+    }
+
+    private fun control(id: Int, value: Int) = bytes(4, 0, 4, 0, CONTROL, 0, id, value, 0, 0, 0)
+    private fun bytes(vararg v: Int) = ByteArray(v.size) { v[it].toByte() }
+}
