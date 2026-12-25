@@ -1,7 +1,11 @@
 package com.tandembuds.app
 
 import android.Manifest
+import android.app.StatusBarManager
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
 import android.content.Intent
+import android.graphics.drawable.Icon
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
@@ -9,6 +13,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
@@ -30,13 +35,16 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.delay
 
 class MainActivity : ComponentActivity() {
     private var allowed by mutableStateOf(false)
 
+    /** People who allowed an earlier version have not been asked for this part of "Nearby devices" yet. */
+    private val askScan = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (Pods.canUseBluetooth(this) && !Pods.canScan(this)) askScan.launch(Manifest.permission.BLUETOOTH_SCAN)
         enableEdgeToEdge()
         setContent {
             val c = LocalContext.current
@@ -64,20 +72,21 @@ private fun Screen(allowed: Boolean, recheck: () -> Unit) {
             Text(s.name, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
             Text(
                 when (s.link) {
-                    Link.READY -> when (s.worn) { 2 -> "Connected · both in ear"; 1 -> "Connected · one in ear"; else -> "Connected" }
-                    Link.CONNECTING -> "Connecting…"
-                    Link.FAILED -> "Could not open the control connection"
-                    Link.DISCONNECTED -> "Not connected to this phone"
+                    Connection.READY -> when (s.worn) { 2 -> "Connected · both in ear"; 1 -> "Connected · one in ear"; else -> "Connected" }
+                    Connection.CONNECTING -> "Connecting…"
+                    Connection.FAILED -> "Could not open the control connection"
+                    Connection.DISCONNECTED -> "Not connected to this phone"
                 },
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
         when {
             !allowed -> Permission(recheck)
-            s.link == Link.READY -> Controls(s)
-            s.link != Link.CONNECTING -> NotConnected(s.link)
+            s.link == Connection.READY -> Controls(s)
+            s.link != Connection.CONNECTING -> NotConnected(s.link)
         }
         Behaviour()
+        if (allowed) Shortcuts()
     }
 }
 
@@ -90,33 +99,31 @@ private fun Permission(done: () -> Unit) {
         done()
     }
     Section {
-        Text("TandemBuds needs the Nearby devices permission to talk to your AirPods. Notifications show battery and mode buttons.")
+        Text("TandemBuds needs the Nearby devices permission to talk to your AirPods.")
         Button({
             if (refused) c.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", c.packageName, null)))
-            else ask.launch(arrayOf(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.POST_NOTIFICATIONS))
+            else ask.launch(arrayOf(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN))
         }) { Text(if (refused) "Open app settings" else "Allow") }
     }
 }
 
 @Composable
-private fun NotConnected(link: Link) {
+private fun NotConnected(link: Connection) {
     val c = LocalContext.current
-    var asking by remember { mutableStateOf(false) }
-    var refused by remember { mutableStateOf(false) }
-    if (asking) LaunchedEffect(Unit) { delay(12_000); asking = false; refused = true }
+    val asking = Pods.moving.collectAsState().value != null
+    val refused = Pods.moveFailed.collectAsState().value == Move.HERE
     Section {
-        if (link != Link.FAILED) Button({
-            asking = true; refused = false
-            Pods.useHere(c) { ok -> if (!ok) { asking = false; refused = true } }
+        if (link != Connection.FAILED) Button({
+            Pods.useHere(c)
         }, enabled = !asking) { Text(if (asking) "Connecting…" else "Use on this phone") }
         Text(
             if (refused) "The AirPods did not connect. Take them out of the case, then try again or use Bluetooth settings."
-            else if (link == Link.FAILED) "Sound still works. If CAPod or LibrePods is installed, remove it, because only one app can control the AirPods. Then reconnect them."
+            else if (link == Connection.FAILED) "Sound still works. If CAPod or LibrePods is installed, remove it, because only one app can control the AirPods. Then reconnect them."
             else "This also works while another device is using them."
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton({ c.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) }) { Text("Bluetooth settings") }
-            if (link == Link.FAILED) OutlinedButton({ Pods.startIfConnected(c) }) { Text("Try again") }
+            if (link == Connection.FAILED) OutlinedButton({ Pods.startIfConnected(c) }) { Text("Try again") }
         }
     }
 }
@@ -128,28 +135,62 @@ private fun Controls(s: PodState) {
         BatteryTile("Right", s.right, Modifier.weight(1f))
         BatteryTile("Case", s.case, Modifier.weight(1f))
     }
-    s.mode?.let { mode ->
+    SwitchToLaptop()
+    s.shownMode?.let { mode ->
         Section("Noise control") {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 for (m in Mode.entries) ModeButton(m, m == mode, Modifier.weight(1f))
             }
+            if (s.modeRefused) Text(
+                if (s.worn == 0) "Put an AirPod in your ear to change mode." else "The AirPods did not accept that mode.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             if (mode == Mode.ADAPTIVE && s.adaptiveNoise != null)
-                Level("Noise blocked", s.adaptiveNoise) { Pods.send(Aap.setAdaptiveNoise(it)) }
+                Level("Noise blocked", s.adaptiveNoise) { Pods.setAdaptiveNoise(it) }
         }
     }
     s.conversation?.let { on ->
         Section {
-            Toggle("Conversation Awareness", "Lets voices in when you start talking", on) { Pods.send(Aap.setConversation(it)) }
+            Toggle("Conversation Awareness", "Lets voices in when you start talking", on) { Pods.setConversation(it) }
         }
     }
     s.eq?.let { eq ->
         Section {
-            Toggle("Equalizer", "Saved on the AirPods", eq.on) { Pods.send(Aap.setEq(eq.copy(on = it))) }
+            Toggle("Equalizer", "Saved on the AirPods", eq.on) { Pods.setEq(eq.copy(on = it)) }
             if (eq.on) {
-                Level("Bass", eq.low) { Pods.send(Aap.setEq(eq.copy(low = it))) }
-                Level("Mids", eq.mid) { Pods.send(Aap.setEq(eq.copy(mid = it))) }
-                Level("Treble", eq.high) { Pods.send(Aap.setEq(eq.copy(high = it))) }
+                Level("Bass", eq.low) { Pods.setEq(eq.copy(low = it)) }
+                Level("Mids", eq.mid) { Pods.setEq(eq.copy(mid = it)) }
+                Level("Treble", eq.high) { Pods.setEq(eq.copy(high = it)) }
             }
+        }
+    }
+}
+
+@Composable
+private fun SwitchToLaptop() {
+    val c = LocalContext.current
+    val asking = Pods.moving.collectAsState().value != null
+    val failed = Pods.moveFailed.collectAsState().value == Move.TO_COMPUTER
+    if (Link.computers(c).isEmpty()) {
+        Text("To switch from here, pair this phone with your laptop in Bluetooth settings.", style = MaterialTheme.typography.bodySmall)
+        return
+    }
+    Button({ Pods.sendToComputer(c) }, Modifier.fillMaxWidth(), enabled = !asking) { Text(if (asking) "Moving…" else "Switch to laptop") }
+    if (failed) Text("The laptop did not answer. Check that Bluetooth is on and TandemBuds is running there.", style = MaterialTheme.typography.bodySmall)
+}
+
+@Composable
+private fun Shortcuts() {
+    val c = LocalContext.current
+    Section("Shortcuts") {
+        Text("Change mode without opening the app.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton({
+                AppWidgetManager.getInstance(c).requestPinAppWidget(ComponentName(c, PodWidget::class.java), null, null)
+            }) { Text("Add widget") }
+            OutlinedButton({
+                c.getSystemService(StatusBarManager::class.java).requestAddTileService(
+                    ComponentName(c, ModeTile::class.java), "AirPods mode", Icon.createWithResource(c, R.drawable.ic_buds), c.mainExecutor) {}
+            }) { Text("Add quick setting") }
         }
     }
 }
@@ -160,11 +201,9 @@ private fun Behaviour() {
     val o = remember { Options(c) }
     var pause by remember { mutableStateOf(o.autoPause) }
     var quiet by remember { mutableStateOf(o.quietWhenTalking) }
-    var low by remember { mutableStateOf(o.lowBattery) }
     Section("On this phone") {
         Toggle("Pause when I take one out", "Plays again when you put it back", pause) { pause = it; o.autoPause = it }
         Toggle("Lower music when I talk", "Needs Conversation Awareness", quiet) { quiet = it; o.quietWhenTalking = it }
-        Toggle("Low battery alerts", "At 20% and 10%", low) { low = it; o.lowBattery = it }
     }
 }
 
@@ -191,7 +230,7 @@ private fun BatteryTile(name: String, b: Battery?, modifier: Modifier) {
                 color = if (low) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
                 drawStopIndicator = {},
             )
-            Text(if (b?.charging == true) "Charging" else " ", style = MaterialTheme.typography.labelSmall)
+            Text(if (b?.charging == true) "Charging" else if (b?.remembered == true) "Last known" else " ", style = MaterialTheme.typography.labelSmall)
         }
     }
 }
@@ -208,7 +247,7 @@ private val Mode.icon: ImageVector
 private fun ModeButton(m: Mode, selected: Boolean, modifier: Modifier) {
     val colors = MaterialTheme.colorScheme
     Column(
-        modifier.selectable(selected, role = Role.RadioButton) { Pods.send(Aap.setMode(m)) },
+        modifier.selectable(selected, role = Role.RadioButton) { Pods.setMode(m) },
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Surface(shape = RoundedCornerShape(20.dp), color = if (selected) colors.primary else colors.surfaceContainerHighest,

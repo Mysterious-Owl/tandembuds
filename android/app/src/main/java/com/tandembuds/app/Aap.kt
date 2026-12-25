@@ -1,28 +1,36 @@
 package com.tandembuds.app
 
+import kotlin.math.abs
+
 /** Noise control modes, with the values AirPods use for them. */
 enum class Mode(val wire: Int, val label: String) {
     OFF(1, "Off"), NOISE_CANCELLATION(2, "Noise cancel"), ADAPTIVE(4, "Adaptive"), TRANSPARENCY(3, "Transparency")
 }
 
-enum class Link { DISCONNECTED, CONNECTING, READY, FAILED }
+enum class Connection { DISCONNECTED, CONNECTING, READY, FAILED }
 
-data class Battery(val percent: Int, val charging: Boolean)
+/** [remembered]: the last known level, because the part is not reporting now. */
+data class Battery(val percent: Int, val charging: Boolean, val remembered: Boolean = false)
 data class Eq(val on: Boolean, val low: Int, val mid: Int, val high: Int)
 
 /** Everything known about the AirPods. A null setting has not been reported, so its control stays hidden. */
 data class PodState(
-    val link: Link = Link.DISCONNECTED,
+    val link: Connection = Connection.DISCONNECTED,
     val name: String = "AirPods",
     val left: Battery? = null,
     val right: Battery? = null,
     val case: Battery? = null,
     val worn: Int? = null,
     val mode: Mode? = null,
+    /** Asked for but not yet confirmed by the AirPods. */
+    val pendingMode: Mode? = null,
+    val modeRefused: Boolean = false,
     val adaptiveNoise: Int? = null,
     val conversation: Boolean? = null,
     val eq: Eq? = null,
-)
+) {
+    val shownMode get() = pendingMode ?: mode
+}
 
 enum class Speech { START, HOLD, STOP }
 
@@ -46,7 +54,7 @@ object Aap {
     private const val ALLOW_OFF = 0x34
 
     val handshake = bytes(0, 0, 4, 0, 1, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0)
-    /** Sent after the handshake: subscribe to updates, then unlock Adaptive on newer models. */
+    /** Sent once the handshake is answered (earlier ones are ignored): subscribe to updates, then unlock Adaptive on newer models. */
     val setup = listOf(
         bytes(4, 0, 4, 0, 0x0F, 0, 0xFF, 0xFF, 0xEF, 0xFF),
         bytes(4, 0, 4, 0, 0x0F, 0, 0xFF, 0xFF, 0xFF, 0xFF),
@@ -70,7 +78,9 @@ object Aap {
             // Two bytes, one per bud: 0 is in the ear.
             EARS -> if (p.size < 2) s else s.copy(worn = p.take(2).count { it == 0 })
             CONTROL -> if (p.size < 2) s else when (p[0]) {
-                LISTEN_MODE -> Mode.entries.find { it.wire == p[1] }?.let { s.copy(mode = it) } ?: s
+                LISTEN_MODE -> Mode.entries.find { it.wire == p[1] }?.let {
+                    s.copy(mode = it, pendingMode = s.pendingMode.takeIf { p -> p != it })
+                } ?: s
                 CONVERSATION -> if (p[1] in 1..2) s.copy(conversation = p[1] == 1) else s
                 ADAPTIVE_NOISE -> s.copy(adaptiveNoise = 100 - p[1].coerceIn(0, 100))
                 else -> s
@@ -80,6 +90,23 @@ object Aap {
                 else s.copy(eq = Eq(p[3] == 2, p[4].coerceIn(0, 100), p[5].coerceIn(0, 100), p[6].coerceIn(0, 100)))
             else -> s
         }
+    }
+
+    /**
+     * The case level from the AirPods' Bluetooth broadcast (Apple manufacturer data, 27 bytes from 07 19 01).
+     * AirPods 5 do not give it over the connection. Null if unknown or if the broadcast is from other AirPods,
+     * which shows as bud levels that differ from ours; the broadcast rounds to 10%.
+     */
+    fun caseFromBroadcast(d: ByteArray, s: PodState): Battery? {
+        if (d.size != 27 || d[0].toInt() != 7 || d[1].toInt() != 25 || d[2].toInt() != 1) return null
+        val buds = d[6].toInt() and 0xFF
+        val leftSends = d[5].toInt() and 0x20 != 0
+        val left = if (leftSends) buds and 15 else buds shr 4
+        val right = if (leftSends) buds shr 4 else buds and 15
+        fun matches(level: Int, b: Battery?) = b == null || level > 10 || abs(level * 10 - b.percent) <= 10
+        if (s.left == null && s.right == null || !matches(left, s.left) || !matches(right, s.right)) return null
+        val case = d[7].toInt() and 0xFF
+        return if (case and 15 > 10) null else Battery((case and 15) * 10, case and 0x40 != 0)
     }
 
     /** Conversation Awareness: whether the wearer started or stopped talking. */
@@ -98,6 +125,12 @@ object Aap {
         }
     }
 
+    /** For the log. Only the settings this app uses, so names, serial numbers and keys never end up there. */
+    fun describe(frame: ByteArray): String? {
+        val (type, _) = message(frame) ?: return null
+        return if (type in listOf(BATTERY, EARS, CONTROL, SPEECH, EQ)) "< " + frame.drop(4).joinToString(" ") { "%02X".format(it) } else null
+    }
+
     private fun battery(s: PodState, p: List<Int>): PodState {
         if (p.isEmpty()) return s
         var next = s
@@ -109,7 +142,7 @@ object Aap {
             next = when (e[0]) {
                 2 -> next.copy(right = b)
                 4 -> next.copy(left = b)
-                8 -> next.copy(case = b ?: next.case?.copy(charging = false))
+                8 -> next.copy(case = b ?: next.case?.copy(charging = false, remembered = true))
                 else -> next
             }
         }

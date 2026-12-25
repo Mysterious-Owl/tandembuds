@@ -24,8 +24,28 @@ namespace TandemBuds
             {
                 string[] p = line.Split('=');
                 bool v;
+                int n;
+                if (p.Length == 2 && p[0] == "LastCase" && int.TryParse(p[1], out n)) lastCase = n;
                 if (p.Length == 2 && values.ContainsKey(p[0]) && bool.TryParse(p[1], out v)) values[p[0]] = v;
             }
+        }
+
+        int? lastCase;
+
+        /// <summary>The last battery level the case reported.</summary>
+        public int? LastCase
+        {
+            get { return lastCase; }
+            set { if (lastCase != value) lock (values) { lastCase = value; Save(); } }
+        }
+
+        void Save()
+        {
+            var lines = new List<string>();
+            foreach (var kv in values) lines.Add(kv.Key + "=" + kv.Value);
+            if (lastCase.HasValue) lines.Add("LastCase=" + lastCase);
+            Directory.CreateDirectory(Path.GetDirectoryName(FilePath));
+            File.WriteAllLines(FilePath, lines);
         }
 
         public bool this[string name]
@@ -36,10 +56,7 @@ namespace TandemBuds
                 lock (values)
                 {
                     values[name] = value;
-                    var lines = new List<string>();
-                    foreach (var kv in values) lines.Add(kv.Key + "=" + kv.Value);
-                    Directory.CreateDirectory(Path.GetDirectoryName(FilePath));
-                    File.WriteAllLines(FilePath, lines);
+                    Save();
                 }
             }
         }

@@ -26,6 +26,8 @@ namespace TandemBuds
         // Used only on the worker thread.
         Audio audio;
         Media media;
+        Link link;
+        bool linkStarted;
 
         // Used only on the UI thread.
         View panel, card;
@@ -34,6 +36,8 @@ namespace TandemBuds
         PodStatus pods;
         DateTime podsAt, hiddenAt, busyUntil, volumeTouchedAt;
         string error;
+        volatile bool connected;
+        int request; // Raised by every connect or disconnect, so older retries know to stop.
         bool updating, firstRead = true, wantConnected;
 
         [STAThread]
@@ -105,12 +109,16 @@ namespace TandemBuds
             };
             panel.Get<Button>("Connect").Click += delegate
             {
-                wantConnected = !state.Connected;
-                bool connect = wantConnected;
-                error = null;
-                busyUntil = DateTime.UtcNow.AddSeconds(12);
+                bool connect = !state.Connected;
+                int mine = Interlocked.Increment(ref request);
+                StartConnecting(connect);
                 jobs.Add(() => audio.SetConnected(connect));
-                Refresh();
+                // If a phone has them, ask it to let go, then try once more.
+                if (connect) ThreadPool.QueueUserWorkItem(delegate
+                {
+                    try { if (Link.Ask("release")) { Thread.Sleep(700); jobs.Add(() => ConnectIfNeeded(mine)); } }
+                    catch (Exception) { /* Bluetooth is off; the first attempt reports that. */ }
+                });
             };
             panel.Get<Button>("UseOutput").Click += delegate { error = null; jobs.Add(() => audio.MakeDefaultOutput()); };
             panel.Get<Button>("SoundSettings").Click += delegate { Process.Start("ms-settings:sound"); };
@@ -140,7 +148,7 @@ namespace TandemBuds
             {
                 try
                 {
-                    if (audio == null) { audio = new Audio(); media = new Media(); }
+                    if (audio == null) { audio = new Audio(); media = new Media(); link = new Link(OnPhone); }
                     Action job;
                     if (jobs.TryTake(out job, 1500)) job();
                     AudioState s = audio.Read();
@@ -154,12 +162,54 @@ namespace TandemBuds
                     Dispatcher.BeginInvoke((Action)(() => { error = m; busyUntil = DateTime.MinValue; Refresh(); }));
                     Thread.Sleep(500);
                 }
-                try { scanner.EnsureRunning(); }
+                try
+                {
+                    if (scanner.EnsureRunning()) linkStarted = false;
+                    if (!linkStarted) { link.Start(); linkStarted = true; }
+                }
                 catch (Exception) { /* Bluetooth is off; the next pass tries again. */ }
             }
         }
 
+        /// <summary>Runs a command from the phone, on a Bluetooth thread.</summary>
+        bool OnPhone(string command)
+        {
+            if (command == "release")
+            {
+                Interlocked.Increment(ref request);
+                using (var done = new ManualResetEvent(false))
+                {
+                    jobs.Add(() => { try { if (audio.Read().Connected) audio.SetConnected(false); } finally { done.Set(); } });
+                    return done.WaitOne(4000);
+                }
+            }
+            if (command != "take") return false;
+            int mine = Interlocked.Increment(ref request);
+            Dispatcher.BeginInvoke((Action)(() => StartConnecting(true)));
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                // The phone lets go right after our answer. Try again in case the first attempt was too early.
+                for (int i = 0; i < 4; i++)
+                {
+                    Thread.Sleep(i == 0 ? 300 : 3000);
+                    if (connected || mine != request) return;
+                    jobs.Add(() => ConnectIfNeeded(mine));
+                }
+            });
+            return true;
+        }
+
+        void ConnectIfNeeded(int mine) { if (mine == request && !audio.Read().Connected) audio.SetConnected(true); }
+
         // ---- UI thread ----
+
+        void StartConnecting(bool connect)
+        {
+            wantConnected = connect;
+            error = null;
+            busyUntil = DateTime.UtcNow.AddSeconds(12);
+            Refresh();
+        }
 
         void OnAudio(AudioState s)
         {
@@ -167,6 +217,7 @@ namespace TandemBuds
             if (s.Connected != state.Connected) { ears.Reset(); error = null; }
             if (s.Connected == wantConnected) busyUntil = DateTime.MinValue;
             state = s;
+            connected = s.Connected;
             firstRead = false;
             if (justConnected)
             {
@@ -180,7 +231,8 @@ namespace TandemBuds
         {
             bool wasOpen = pods != null && Fresh && pods.CaseOpen;
             // The case only reports while a bud is inside, so keep its last known level.
-            if (!s.Case.Battery.HasValue && pods != null) s.Case.Battery = pods.Case.Battery;
+            if (s.Case.Battery.HasValue) settings.LastCase = s.Case.Battery;
+            else if (settings.LastCase.HasValue) { s.Case.Battery = settings.LastCase; s.CaseRemembered = true; }
             pods = s;
             podsAt = DateTime.UtcNow;
 

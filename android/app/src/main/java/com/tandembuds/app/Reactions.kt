@@ -25,17 +25,3 @@ class EarTracker {
         return if (!playing && nowMs - since < 5 * 60_000) Action.RESUME else null
     }
 }
-
-/** Fires once at 20% and once at 10% per discharge for each bud. */
-class LowBatteryTracker {
-    private val warned = mutableMapOf<String, Int>()
-
-    fun update(part: String, b: Battery?): Boolean {
-        if (b == null) return false
-        val level = when { b.percent <= 10 -> 10; b.percent <= 20 -> 20; else -> 100 }
-        if (b.charging || level == 100) { warned.remove(part); return false }
-        if ((warned[part] ?: 100) <= level) return false
-        warned[part] = level
-        return true
-    }
-}

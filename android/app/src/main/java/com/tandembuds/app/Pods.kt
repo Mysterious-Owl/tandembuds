@@ -11,20 +11,57 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.util.Log
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import org.lsposed.hiddenapibypass.HiddenApiBypass
+
+enum class Move(val label: String) { HERE("Connecting…"), TO_COMPUTER("Moving to laptop…") }
 
 /** Shared between the service, the screen, the tile and the widget. */
 object Pods {
     const val TAG = "TandemBuds"
     val state = MutableStateFlow(PodState())
 
+    private val background = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
     /** Set while the service holds a working connection. */
     @Volatile var sender: ((List<ByteArray>) -> Unit)? = null
     fun send(frames: List<ByteArray>) { sender?.invoke(frames) }
 
-    fun canUseBluetooth(c: Context) =
-        c.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
+    private var modeCheck: Job? = null
+
+    /** Shows [m] at once, asks again if the AirPods do not confirm it, and gives up after a second try. */
+    fun setMode(m: Mode) {
+        modeCheck?.cancel()
+        state.update { it.copy(pendingMode = m.takeIf { _ -> it.mode != m }, modeRefused = false) }
+        modeCheck = background.launch {
+            repeat(2) {
+                send(Aap.setMode(m))
+                delay(2_000)
+                if (state.value.mode == m) return@launch
+            }
+            Log.w(TAG, "$m not confirmed, still ${state.value.mode}")
+            state.update { it.copy(pendingMode = null, modeRefused = true) }
+        }
+    }
+
+    // The AirPods do not confirm these, so the new value is shown as soon as it is sent.
+    fun setConversation(on: Boolean) { state.update { it.copy(conversation = on) }; send(Aap.setConversation(on)) }
+    fun setAdaptiveNoise(level: Int) { state.update { it.copy(adaptiveNoise = level) }; send(Aap.setAdaptiveNoise(level)) }
+    fun setEq(e: Eq) { state.update { it.copy(eq = e) }; send(Aap.setEq(e)) }
+
+    fun canUseBluetooth(c: Context) = granted(c, Manifest.permission.BLUETOOTH_CONNECT)
+    fun canScan(c: Context) = granted(c, Manifest.permission.BLUETOOTH_SCAN)
+    private fun granted(c: Context, p: String) = c.checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED
 
     @SuppressLint("MissingPermission")
     fun isAirPods(d: BluetoothDevice) = d.uuids?.any { it.toString().equals(Aap.SERVICE_UUID, true) } == true
@@ -40,7 +77,7 @@ object Pods {
     /** Starts the service if AirPods are already playing through this phone. */
     @SuppressLint("MissingPermission")
     fun startIfConnected(c: Context) {
-        if (!canUseBluetooth(c) || state.value.link in listOf(Link.CONNECTING, Link.READY)) return
+        if (!canUseBluetooth(c) || state.value.link in listOf(Connection.CONNECTING, Connection.READY)) return
         val app = c.applicationContext
         val adapter = app.getSystemService(BluetoothManager::class.java).adapter ?: return
         adapter.getProfileProxy(app, object : BluetoothProfile.ServiceListener {
@@ -52,32 +89,71 @@ object Pods {
         }, BluetoothProfile.A2DP)
     }
 
+    /** Set while the AirPods are on their way. Further requests are ignored until it ends, so taps cannot pile up. */
+    val moving = MutableStateFlow<Move?>(null)
+
+    /** Brings paired AirPods to this phone. If a computer has them, it is asked to let go. */
+    fun useHere(c: Context) = move(c, Move.HERE) { app ->
+        callProfiles(app, "connect")
+        val asked = background.async { Link.ask(app, Link.RELEASE) }
+        if (!arrives(4_000) && asked.await()) callProfiles(app, "connect")
+        arrives(10_000)
+    }
+
+    /** Hands the AirPods to a paired computer. They stay here if no computer answers. */
+    fun sendToComputer(c: Context) = move(c, Move.TO_COMPUTER) { app ->
+        Link.ask(app, Link.TAKE).also { ok ->
+            if (ok) {
+                release(app)
+                withTimeoutOrNull(5_000) { state.first { it.link == Connection.DISCONNECTED } }
+            }
+        }
+    }
+
+    private suspend fun arrives(ms: Long) = withTimeoutOrNull(ms) { state.first { it.link == Connection.READY } } != null
+
+    private fun move(c: Context, to: Move, work: suspend (Context) -> Boolean) {
+        val app = c.applicationContext
+        if (!moving.compareAndSet(null, to)) return
+        moveFailed.value = null
+        Shortcuts.refresh(app)
+        background.launch {
+            val ok = try { work(app) } catch (e: Exception) { Log.w(TAG, "$to failed", e); false }
+            Log.i(TAG, "$to: ${if (ok) "done" else "failed"}")
+            if (!ok) moveFailed.value = to
+            // Also swallows a last impatient tap made just as the move finishes.
+            delay(1_000)
+            moving.value = null
+            Shortcuts.refresh(app)
+        }
+    }
+
+    val moveFailed = MutableStateFlow<Move?>(null)
+
+    fun release(c: Context) {
+        callProfiles(c, "disconnect")
+        c.stopService(Intent(c, PodService::class.java))
+    }
+
     /**
-     * Brings paired AirPods to this phone, also when another device is using them. Android has no public call for this.
-     * [done] gets false if the phone refused both the music and the call connection.
+     * Android has no public call to connect or disconnect headphones, so this uses the hidden ones.
+     * One UI 9 refuses the headset (calls) half; the AirPods open that themselves once music is connected.
      */
     @SuppressLint("MissingPermission")
-    fun useHere(c: Context, done: (Boolean) -> Unit) {
-        val app = c.applicationContext
-        val adapter = app.getSystemService(BluetoothManager::class.java).adapter
-        val pods = if (canUseBluetooth(c)) adapter?.bondedDevices?.firstOrNull(::isAirPods) else null
-        if (pods == null) { done(false); return }
-        val profiles = listOf(BluetoothProfile.A2DP to BluetoothA2dp::class.java, BluetoothProfile.HEADSET to BluetoothHeadset::class.java)
-        var waiting = profiles.size
-        var accepted = false
-        for ((id, type) in profiles) adapter.getProfileProxy(app, object : BluetoothProfile.ServiceListener {
-            override fun onServiceConnected(profile: Int, proxy: BluetoothProfile) {
-                val ok = try { HiddenApiBypass.invoke(type, proxy, "connect", pods) == true } catch (e: Exception) {
-                    Log.w(TAG, "${type.simpleName}.connect failed", e)
-                    false
+    private fun callProfiles(app: Context, method: String) {
+        if (!canUseBluetooth(app)) return
+        val adapter = app.getSystemService(BluetoothManager::class.java).adapter ?: return
+        val pods = adapter.bondedDevices?.firstOrNull(::isAirPods) ?: return
+        for ((id, type) in listOf(BluetoothProfile.A2DP to BluetoothA2dp::class.java, BluetoothProfile.HEADSET to BluetoothHeadset::class.java))
+            adapter.getProfileProxy(app, object : BluetoothProfile.ServiceListener {
+                override fun onServiceConnected(profile: Int, proxy: BluetoothProfile) {
+                    try {
+                        Log.i(TAG, "${type.simpleName}.$method: ${HiddenApiBypass.invoke(type, proxy, method, pods)}")
+                    } catch (e: Exception) { Log.w(TAG, "${type.simpleName}.$method refused: ${e.cause ?: e}") }
+                    adapter.closeProfileProxy(profile, proxy)
                 }
-                Log.i(TAG, "${type.simpleName}.connect accepted: $ok")
-                accepted = accepted || ok
-                adapter.closeProfileProxy(profile, proxy)
-                if (--waiting == 0) done(accepted)
-            }
-            override fun onServiceDisconnected(profile: Int) {}
-        }, id)
+                override fun onServiceDisconnected(profile: Int) {}
+            }, id)
     }
 }
 
@@ -86,7 +162,11 @@ class Options(c: Context) {
     private val p = c.getSharedPreferences("options", Context.MODE_PRIVATE)
     var autoPause by Flag("autoPause")
     var quietWhenTalking by Flag("quietWhenTalking")
-    var lowBattery by Flag("lowBattery")
+
+    /** The case only reports while a bud is inside, so its level is kept for the next connection. */
+    var lastCase: Battery?
+        get() = p.getInt("lastCase", -1).takeIf { it >= 0 }?.let { Battery(it, charging = false, remembered = true) }
+        set(b) { if (b != null && b.percent != p.getInt("lastCase", -1)) p.edit().putInt("lastCase", b.percent).apply() }
 
     private inner class Flag(val key: String) {
         operator fun getValue(o: Any?, k: Any?) = p.getBoolean(key, true)

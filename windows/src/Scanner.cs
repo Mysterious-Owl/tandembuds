@@ -21,15 +21,20 @@ namespace TandemBuds
         public event Action<PodStatus> Received;
 
         /// <summary>Starts, or restarts after Bluetooth was turned off and on.</summary>
-        public void EnsureRunning()
+        /// <returns>Whether it had to start.</returns>
+        public bool EnsureRunning()
         {
             if (watcher != null && (watcher.Status == BluetoothLEAdvertisementWatcherStatus.Started ||
-                                    watcher.Status == BluetoothLEAdvertisementWatcherStatus.Created)) return;
+                                    watcher.Status == BluetoothLEAdvertisementWatcherStatus.Created)) return false;
             if (watcher != null) watcher.Received -= OnReceived;
-            watcher = new BluetoothLEAdvertisementWatcher();
-            watcher.ScanningMode = BluetoothLEScanningMode.Passive;
-            watcher.Received += OnReceived;
-            watcher.Start();
+            watcher = null;
+            var w = new BluetoothLEAdvertisementWatcher();
+            w.ScanningMode = BluetoothLEScanningMode.Passive;
+            w.Received += OnReceived;
+            // Throws while Bluetooth is off. Keep the watcher only if it started, or it would never be retried.
+            w.Start();
+            watcher = w;
+            return true;
         }
 
         public void Stop()

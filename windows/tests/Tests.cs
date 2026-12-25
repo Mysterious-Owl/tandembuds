@@ -6,7 +6,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using TandemBuds;
 
-/// <summary>No arguments: logic tests. "probe": live readout. "connect" / "disconnect": drive the real AirPods. "media": pause and resume what is playing. "output": make the AirPods the default. "render DIR": save UI images.</summary>
+/// <summary>No arguments: logic tests. "probe": live readout. "connect" / "disconnect": drive the real AirPods. "media": pause and resume what is playing. "output": make the AirPods the default. "ask release": ask the phone to let go. "serve": print what the phone asks. "render DIR": save UI images.</summary>
 static class Tests
 {
     static int failed;
@@ -29,6 +29,16 @@ static class Tests
     {
         if (a.Length == 0) { Logic(); return failed; }
         if (a[0] == "render") { Render(a[1]); return 0; }
+        if (a[0] == "ask") { Console.WriteLine("phone answered: " + Link.Ask(a[1])); return 0; }
+        if (a[0] == "serve")
+        {
+            var link = new Link(c => { Console.WriteLine("got " + c); return true; });
+            link.Start();
+            Console.WriteLine("listening for 50s");
+            Thread.Sleep(50000);
+            link.Stop();
+            return 0;
+        }
         var audio = new Audio();
         Print(audio.Read());
         if (a[0] == "probe")

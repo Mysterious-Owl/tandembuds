@@ -16,7 +16,7 @@ class AapTest {
 
     @Test fun unreachableCaseKeepsLastLevelButBudIsCleared() {
         val s = after("04 00 04 00 04 00 02 08 01 FF 04 01 04 01 00 04 01", PodState(left = Battery(50, false), case = Battery(60, true)))
-        assertEquals(Battery(60, false), s.case)
+        assertEquals(Battery(60, false, remembered = true), s.case)
         assertNull(s.left)
     }
 
@@ -32,6 +32,28 @@ class AapTest {
         val s = PodState()
         for (f in listOf("04", "01 00 04 00 00 00 01 00", "04 00 04 00 09 00", "04 00 04 00 09 00 0D 09", "04 00 04 00 04 00 03 02 01", "04 00 04 00 63 00 05"))
             assertEquals(f, s, Aap.reduce(s, hex(f)))
+    }
+
+    @Test fun pendingModeEndsWhenConfirmed() {
+        val s = PodState(mode = Mode.TRANSPARENCY, pendingMode = Mode.ADAPTIVE)
+        assertEquals(Mode.ADAPTIVE, after("04 00 04 00 09 00 0D 02", s).shownMode)
+        assertNull(after("04 00 04 00 09 00 0D 04", s).pendingMode)
+    }
+
+    @Test fun logLeavesOutPrivateFrames() {
+        assertNull(Aap.describe(hex("04 00 04 00 1D 00 41 42")))
+        assertEquals("< 09 00 0D 03", Aap.describe(hex("04 00 04 00 09 00 0D 03")))
+    }
+
+    @Test fun caseLevelFromBroadcast() {
+        fun packet(flags: String, buds: String, case: String) = hex("07 19 01 36 20 $flags $buds $case 10 00 04" + " 00".repeat(16))
+        val s = PodState(left = Battery(82, true), right = Battery(100, false))
+        assertEquals(Battery(90, false), Aap.caseFromBroadcast(packet("31", "A8", "19"), s))
+        assertEquals(Battery(60, true), Aap.caseFromBroadcast(packet("11", "8A", "66"), s))
+        assertNull("no case", Aap.caseFromBroadcast(packet("31", "A8", "8F"), s))
+        assertNull("someone else's", Aap.caseFromBroadcast(packet("31", "35", "19"), s))
+        assertNull("nothing to compare", Aap.caseFromBroadcast(packet("31", "A8", "19"), PodState()))
+        assertNull(Aap.caseFromBroadcast(hex("07 19 01"), s))
     }
 
     @Test fun commands() {
@@ -56,14 +78,5 @@ class AapTest {
         assertEquals(EarTracker.Action.RESUME, t.update(2, false, 4))
         assertNull("nothing was playing", t.update(1, false, 5))
         assertNull(t.update(2, false, 6))
-    }
-
-    @Test fun lowBatteryWarnsOncePerLevel() {
-        val t = LowBatteryTracker()
-        assertFalse(t.update("L", Battery(21, false)))
-        assertTrue(t.update("L", Battery(20, false)))
-        assertFalse(t.update("L", Battery(15, false)))
-        assertTrue(t.update("L", Battery(10, false)))
-        assertFalse(t.update("L", Battery(9, true)))
     }
 }

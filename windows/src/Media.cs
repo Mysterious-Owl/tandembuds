@@ -1,7 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Threading;
-using Windows.Foundation;
 using Windows.Media.Control;
 
 namespace TandemBuds
@@ -17,7 +15,7 @@ namespace TandemBuds
             foreach (var s in Sessions())
             {
                 if (s.GetPlaybackInfo().PlaybackStatus != GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing) continue;
-                if (Wait(s.TryPauseAsync())) pausedApps.Add(s.SourceAppUserModelId);
+                if (WinRt.Wait(s.TryPauseAsync())) pausedApps.Add(s.SourceAppUserModelId);
             }
             return pausedApps.Count;
         }
@@ -28,24 +26,13 @@ namespace TandemBuds
             foreach (var s in Sessions())
                 if (pausedApps.Contains(s.SourceAppUserModelId) &&
                     s.GetPlaybackInfo().PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Paused)
-                    Wait(s.TryPlayAsync());
+                    WinRt.Wait(s.TryPlayAsync());
             pausedApps.Clear();
         }
 
         static IEnumerable<GlobalSystemMediaTransportControlsSession> Sessions()
         {
-            return Wait(GlobalSystemMediaTransportControlsSessionManager.RequestAsync()).GetSessions();
-        }
-
-        // The compiler that ships with Windows cannot "await" these, so wait on the worker thread.
-        static T Wait<T>(IAsyncOperation<T> op)
-        {
-            for (int i = 0; op.Status == AsyncStatus.Started; i++)
-            {
-                if (i > 300) throw new TimeoutException("Media control did not respond.");
-                Thread.Sleep(10);
-            }
-            return op.GetResults();
+            return WinRt.Wait(GlobalSystemMediaTransportControlsSessionManager.RequestAsync()).GetSessions();
         }
     }
 }

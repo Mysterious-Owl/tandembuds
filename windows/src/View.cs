@@ -65,7 +65,7 @@ namespace TandemBuds
             if (s == null) s = new PodStatus();
             SetCell(left, "Left", s.Left, s.LeftInEar ? "In ear" : "");
             SetCell(right, "Right", s.Right, s.RightInEar ? "In ear" : "");
-            SetCell(box, "Case", s.Case, "");
+            SetCell(box, "Case", s.Case, s.CaseRemembered ? "Last known" : "");
         }
 
         static void SetCell(CellView v, string name, Cell c, string note)

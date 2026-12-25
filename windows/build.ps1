@@ -7,7 +7,7 @@ $dist = Join-Path $PSScriptRoot 'dist'
 $src = Join-Path $PSScriptRoot 'src'
 New-Item -ItemType Directory -Force $dist | Out-Null
 
-$refs = "$md\Windows.Devices.winmd", "$md\Windows.Foundation.winmd", "$md\Windows.Storage.winmd", "$md\Windows.Media.winmd",
+$refs = "$md\Windows.Devices.winmd", "$md\Windows.Foundation.winmd", "$md\Windows.Storage.winmd", "$md\Windows.Media.winmd", "$md\Windows.Networking.winmd",
     "$fw\System.Runtime.WindowsRuntime.dll", "$fw\System.Runtime.dll", "$fw\System.Runtime.InteropServices.WindowsRuntime.dll",
     "$fw\WPF\WindowsBase.dll", "$fw\WPF\PresentationCore.dll", "$fw\WPF\PresentationFramework.dll", "$fw\WPF\UIAutomationTypes.dll",
     "$fw\System.Xaml.dll", "$fw\System.Drawing.dll", "$fw\System.Windows.Forms.dll" | ForEach-Object { "/r:$_" }

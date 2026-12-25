@@ -5,14 +5,16 @@ Use AirPods properly on a Windows laptop and an Android phone. Two small, free a
 | | [Windows](windows/) | [Android](android/) |
 |---|---|---|
 | Battery for left, right and case | In 10% steps | Exact |
+| Case battery when both buds are out | Last known level | Last known level |
 | Pause when a bud comes out, resume when it goes back | Yes | Yes |
-| Low battery alerts at 20% and 10% | Yes | Yes |
+| Low battery alerts at 20% and 10% | Yes | No |
 | Noise Cancellation, Adaptive, Transparency | No | Yes |
 | Conversation Awareness and equalizer | No | Yes, if the AirPods report them |
-| Bring the AirPods to this device | Yes (Connect) | Yes (Use on this phone), not yet tested |
+| Bring the AirPods to this device | Yes (Connect) | Yes (Use on this phone) |
+| Send the AirPods to the other device | No | Yes (Switch to laptop) |
 | Disconnect, choose sound output | Yes | Use the phone's settings |
 | Pop-up when the case opens | Yes | No |
-| Quick access | Tray icon | Notification, Quick Settings tile, widget |
+| Quick access | Tray icon | Quick Settings tile, widget |
 | Needs | Windows 11 | Android 17, no root |
 
 ![TandemBuds on Windows](windows/screenshot.png)
@@ -25,7 +27,9 @@ Early version, made for AirPods 5, a Windows 11 laptop and a Galaxy S25. Other m
 
 - **Windows:** battery, connecting and disconnecting were checked with real AirPods. Auto-pause and the case pop-up have only
   been checked with automated tests.
-- **Android:** it opens on the S25 and its automated tests pass. The AirPods connection has not been confirmed to work yet.
+- **Android:** bud battery, in-ear status and all four noise modes were checked with AirPods 5 on the S25.
+  Conversation Awareness, the equalizer, auto-pause and the case level have not been.
+- **Switching between the two:** checked in both directions from the phone app. It takes about 4 to 5 seconds.
 
 ## Get started
 
@@ -33,6 +37,17 @@ There are no downloads yet, so build the app you want:
 
 - [Windows instructions](windows/README.md). It uses the compiler included in Windows, so there is nothing to install.
 - [Android instructions](android/README.md). You need Android Studio.
+
+## Switching between laptop and phone
+
+The apps talk to each other directly over Bluetooth, with no Wi-Fi, internet or account. Pair the phone and laptop with each
+other once, in Bluetooth settings, and keep TandemBuds running on the laptop. When you bring the AirPods to one device, it asks
+the other to let go. Only paired devices can send these requests.
+
+## Microphone
+
+On a call, AirPods 5 offer Android and Windows 16 kHz voice only. Apple devices use a private, higher-quality microphone stream.
+Neither app can feed that stream into phone calls or call apps.
 
 ## Why Windows cannot switch noise modes
 

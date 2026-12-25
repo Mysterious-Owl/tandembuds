@@ -5,8 +5,10 @@ Controls AirPods from an Android 17 phone without root. Made for a Galaxy S25 (O
 - Battery for each bud and the case, noise control modes, Adaptive strength, Conversation Awareness and equalizer.
   A control appears only if the AirPods report that setting.
 - Pauses when a bud comes out and plays again when it goes back.
-- Lowers music while you talk, and warns at 20% and 10% battery.
-- Notification with battery and mode buttons, a Quick Settings tile ("AirPods mode") and a home screen widget.
+- Lowers music while you talk.
+- A home screen widget and a Quick Settings tile ("AirPods mode") to change mode or bring the AirPods here. Add both from the app.
+- "Switch to laptop" hands the AirPods to a paired laptop that runs TandemBuds.
+- No notification. Android lists the app under active apps while the AirPods are connected.
 
 "Use on this phone" brings the AirPods over from another device. It relies on a hidden Android call, so some phones may refuse it.
 

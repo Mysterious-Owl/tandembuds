@@ -7,8 +7,14 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothManager
+import android.bluetooth.BluetoothServerSocket
 import android.bluetooth.BluetoothSocket
 import android.bluetooth.BluetoothSocketSettings
+import android.bluetooth.le.ScanCallback
+import android.bluetooth.le.ScanFilter
+import android.bluetooth.le.ScanResult
+import android.bluetooth.le.ScanSettings
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -41,12 +47,12 @@ class PodService : Service() {
     private val main = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val writing = Mutex()
     private val ears = EarTracker()
-    private val lowBattery = LowBatteryTracker()
     private lateinit var audio: AudioManager
-    private lateinit var notifications: NotificationManager
     private lateinit var options: Options
     private var device: BluetoothDevice? = null
     @Volatile private var socket: BluetoothSocket? = null
+
+    private var server: BluetoothServerSocket? = null
 
     private var volumeBefore: Int? = null
     private var volumeLowered = 0
@@ -63,22 +69,27 @@ class PodService : Service() {
 
     override fun onCreate() {
         audio = getSystemService(AudioManager::class.java)
-        notifications = getSystemService(NotificationManager::class.java)
         options = Options(this)
-        notifications.createNotificationChannel(NotificationChannel(STATUS, "Battery and controls", NotificationManager.IMPORTANCE_LOW))
-        notifications.createNotificationChannel(NotificationChannel(ALERTS, "Low battery", NotificationManager.IMPORTANCE_DEFAULT))
+        getSystemService(NotificationManager::class.java)
+            .createNotificationChannel(NotificationChannel(CHANNEL, "Connection", NotificationManager.IMPORTANCE_LOW))
         registerReceiver(disconnects, IntentFilter(BluetoothDevice.ACTION_ACL_DISCONNECTED), RECEIVER_EXPORTED)
     }
 
     override fun onStartCommand(i: Intent?, flags: Int, id: Int): Int {
-        startForeground(1, statusNotification(Pods.state.value), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
+        startForeground(1, requiredNotification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
         val d = i?.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
         if (d == null) { if (device == null) stopSelf(); return START_NOT_STICKY }
         if (device == null) {
             device = d
-            Pods.state.value = PodState(link = Link.CONNECTING, name = d.alias ?: d.name ?: "AirPods")
+            Pods.state.value = PodState(link = Connection.CONNECTING, name = d.alias ?: d.name ?: "AirPods", case = options.lastCase)
             main.launch { Pods.state.collect(::onState) }
             io.launch { stayConnected(d) }
+            startCaseScan()
+            server = try {
+                Link.serve(getSystemService(BluetoothManager::class.java).adapter) { command ->
+                    (command == Link.RELEASE).also { if (it) Pods.release(applicationContext) }
+                }
+            } catch (e: IOException) { Log.w(Pods.TAG, "Computers cannot reach this phone", e); null }
         }
         return START_NOT_STICKY
     }
@@ -87,11 +98,33 @@ class PodService : Service() {
         Pods.sender = null
         restoreVolume()
         unregisterReceiver(disconnects)
+        try { if (Pods.canScan(this)) scanner()?.stopScan(caseScan) } catch (_: IllegalStateException) {}
         socket?.closeQuietly()
+        try { server?.close() } catch (_: IOException) {}
         io.cancel()
         main.cancel()
-        Pods.state.update { it.copy(link = if (it.link == Link.FAILED) Link.FAILED else Link.DISCONNECTED, worn = null) }
+        Pods.state.update { it.copy(link = if (it.link == Connection.FAILED) Connection.FAILED else Connection.DISCONNECTED, worn = null) }
         publish()
+    }
+
+    // ---- case battery ----
+
+    private val caseScan = object : ScanCallback() {
+        override fun onScanResult(type: Int, r: ScanResult) {
+            if (r.rssi < -75) return
+            val data = r.scanRecord?.getManufacturerSpecificData(APPLE) ?: return
+            Pods.state.update { s -> Aap.caseFromBroadcast(data, s)?.let { s.copy(case = it) } ?: s }
+        }
+    }
+
+    private fun scanner() = getSystemService(BluetoothManager::class.java).adapter?.bluetoothLeScanner
+
+    private fun startCaseScan() {
+        if (!Pods.canScan(this)) return
+        val filter = ScanFilter.Builder().setManufacturerData(APPLE, byteArrayOf(7, 25, 1)).build()
+        try {
+            scanner()?.startScan(listOf(filter), ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_POWER).build(), caseScan)
+        } catch (e: IllegalStateException) { Log.w(Pods.TAG, "Cannot listen for the case", e) }
     }
 
     // ---- connection ----
@@ -101,7 +134,7 @@ class PodService : Service() {
         while (failures < RETRY_SECONDS.size) {
             // The AirPods refuse this channel for a moment after connecting, so later tries wait longer.
             delay(RETRY_SECONDS[failures] * 1000L)
-            Pods.state.update { it.copy(link = Link.CONNECTING) }
+            Pods.state.update { it.copy(link = Connection.CONNECTING) }
             val worked = try { runSession(d) } catch (e: CancellationException) { throw e } catch (e: Exception) {
                 // Hidden APIs can fail in many ways; none of them should close the app.
                 Log.w(Pods.TAG, "Connection attempt ${failures + 1} failed", e)
@@ -111,7 +144,7 @@ class PodService : Service() {
             Pods.sender = null
             failures = if (worked) 1 else failures + 1
         }
-        Pods.state.update { it.copy(link = Link.FAILED) }
+        Pods.state.update { it.copy(link = Connection.FAILED) }
         main.launch { stopSelf() }
     }
 
@@ -135,11 +168,12 @@ class PodService : Service() {
         val s = openSocket(d)
         socket = s
         var answered = false
+        var setup: Job? = null
         // connect() and read() have no timeout of their own; closing the socket ends them.
         val watchdog = io.launch { delay(12_000); if (!answered) s.closeQuietly() }
         try {
             s.connect()
-            write(s, listOf(Aap.handshake) + Aap.setup)
+            write(s, listOf(Aap.handshake))
             val buffer = ByteArray(2048)
             while (true) {
                 val n = s.inputStream.read(buffer)
@@ -151,10 +185,12 @@ class PodService : Service() {
                             try { write(s, frames) } catch (e: IOException) { Log.w(Pods.TAG, "Send failed: ${e.message}") }
                         }
                     }
-                    Pods.state.update { it.copy(link = Link.READY) }
+                    Pods.state.update { it.copy(link = Connection.READY) }
                     Log.i(Pods.TAG, "Connected")
+                    setup = io.launch { setUp(s) }
                 }
                 val frame = buffer.copyOf(n)
+                Aap.describe(frame)?.let { Log.i(Pods.TAG, it) }
                 Pods.state.update { Aap.reduce(it, frame) }
                 Aap.speech(frame)?.let { main.launch { onSpeech(it) } }
             }
@@ -163,8 +199,22 @@ class PodService : Service() {
             throw e
         } finally {
             watchdog.cancel()
+            setup?.cancel()
             s.closeQuietly()
         }
+    }
+
+    /** AirPods 5 answer the first of these with battery only and send their settings after a later one, so repeat until they do. */
+    private suspend fun setUp(s: BluetoothSocket) {
+        try {
+            repeat(10) { attempt ->
+                for (f in Aap.setup) { write(s, listOf(f)); delay(100) }
+                delay(500)
+                val now = Pods.state.value
+                if (now.mode != null && now.left ?: now.right != null) return
+                Log.i(Pods.TAG, "No settings yet after try ${attempt + 1}")
+            }
+        } catch (e: IOException) { Log.w(Pods.TAG, "Setup failed: ${e.message}") }
     }
 
     private suspend fun write(s: BluetoothSocket, frames: List<ByteArray>) = writing.withLock {
@@ -176,6 +226,7 @@ class PodService : Service() {
     // ---- reactions (main thread) ----
 
     private fun onState(s: PodState) {
+        if (s.case?.remembered == false) options.lastCase = s.case
         s.worn?.let { worn ->
             val action = ears.update(worn, audio.isMusicActive, SystemClock.elapsedRealtime())
             if (action != null && options.autoPause) {
@@ -183,11 +234,6 @@ class PodService : Service() {
                 press(if (action == EarTracker.Action.PAUSE) KeyEvent.KEYCODE_MEDIA_PAUSE else KeyEvent.KEYCODE_MEDIA_PLAY)
             }
         }
-        val low = listOf("Left" to s.left, "Right" to s.right).filter { (part, b) -> lowBattery.update(part, b) }
-        if (low.isNotEmpty() && options.lowBattery) notifications.notify(
-            2, Notification.Builder(this, ALERTS).setSmallIcon(R.drawable.ic_buds).setContentTitle("${s.name} battery is low")
-                .setContentText(low.joinToString { (part, b) -> "$part ${b?.percent}%" }).setContentIntent(openApp(this)).setAutoCancel(true).build()
-        )
         publish()
     }
 
@@ -227,24 +273,15 @@ class PodService : Service() {
     // ---- what the user sees outside the app ----
 
     private fun publish() {
-        val s = Pods.state.value
-        if (s.link == Link.CONNECTING || s.link == Link.READY) notifications.notify(1, statusNotification(s))
-        ModeTile.refresh(this)
-        PodWidget.refresh(this)
+        Shortcuts.refresh(this)
     }
 
-    private fun statusNotification(s: PodState): Notification {
-        val b = Notification.Builder(this, STATUS).setSmallIcon(R.drawable.ic_buds).setOngoing(true).setOnlyAlertOnce(true)
-            .setContentIntent(openApp(this)).setContentTitle(batteryLine(s).ifEmpty { s.name })
-            .setContentText(if (s.link == Link.READY) s.mode?.label ?: "Connected" else "Connecting…")
-        if (s.mode != null) for (m in QUICK_MODES) if (m != s.mode)
-            b.addAction(Notification.Action.Builder(null, m.label, ModeReceiver.intent(this, m)).build())
-        return b.build()
-    }
+    /** Android demands a notification for this service, but never shows it: the app does not ask to send any. */
+    private fun requiredNotification() = Notification.Builder(this, CHANNEL).setSmallIcon(R.drawable.ic_buds).build()
 
     companion object {
-        private const val STATUS = "status"
-        private const val ALERTS = "alerts"
+        private const val APPLE = 0x004C
+        private const val CHANNEL = "connection"
         private val RETRY_SECONDS = listOf(1, 2, 4, 8, 15, 30)
         val QUICK_MODES = listOf(Mode.NOISE_CANCELLATION, Mode.ADAPTIVE, Mode.TRANSPARENCY)
 

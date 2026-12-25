@@ -9,7 +9,7 @@ Run `dist\TandemBuds.exe` and click the earbuds icon in the tray (it may be unde
 | Battery for left, right and case | In 10% steps. The case only reports while a bud is inside it. |
 | Pause when a bud comes out, resume when it goes back | Works with apps that show in the Windows media controls. |
 | Pop-up on connect, on opening the case, and at 20% and 10% | Can be turned off. |
-| Connect, disconnect, volume, use for sound | |
+| Connect, disconnect, volume, use for sound | If a paired phone runs TandemBuds, Connect asks it to let the AirPods go. |
 | Switch sound here on connect | Off by default. |
 | Keep mic off AirPods | Off by default. Avoids the drop to call-quality sound by using another mic. |
 | Start with Windows | Off by default. |
