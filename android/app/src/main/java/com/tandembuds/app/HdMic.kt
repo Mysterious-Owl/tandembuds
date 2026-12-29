@@ -172,17 +172,7 @@ class HdMic(private val c: Context, private val pods: BluetoothDevice, private v
         decoding = main.launch(Dispatchers.IO) { decode(out) }
         asking = main.launch {
             lastPiece = 0
-            // Refused while the call channel is still closing, and it can stall, so ask again whenever it is silent.
-            var silent = 0
-            while (true) {
-                val before = lastPiece
-                Pods.send(listOf(MicStream.start))
-                do { delay(1_000) } while (lastPiece != before && System.nanoTime() - lastPiece < 1_000_000_000)
-                silent = if (lastPiece != before) 0 else silent + 1
-                if (silent == 5) break
-                Pods.send(listOf(MicStream.stop))
-                delay(100)
-            }
+            MicStream.keepRunning { lastPiece }
             Log.w(Pods.TAG, "HD microphone: the AirPods send no sound")
             // Without this the app would record silence. Its own microphone takes over.
             givenUp = true

@@ -3,6 +3,7 @@ package com.tandembuds.app
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaFormat
+import kotlinx.coroutines.delay
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.PI
@@ -19,6 +20,22 @@ object MicStream {
     val stop = byteArrayOf(4, 0, 4, 0, 0x58, 0, 0, 0, 2, 0, 3, 1)
 
     fun isFrame(f: ByteArray) = f.size > 7 && f[0].toInt() == 4 && f[4].toInt() == 0x58 && f[5].toInt() == 0
+
+    /**
+     * Asks the AirPods for sound until cancelled, or returns after five silent tries. [last] is when a piece last came, in [System.nanoTime].
+     * They refuse while a Bluetooth call channel is still closing, and the stream can stall, so this asks again whenever it is silent.
+     */
+    suspend fun keepRunning(last: () -> Long) {
+        var silent = 0
+        while (silent < 5) {
+            val before = last()
+            Pods.send(listOf(start))
+            do delay(1_000) while (last() != before && System.nanoTime() - last() < 1_000_000_000)
+            silent = if (last() != before) 0 else silent + 1
+            Pods.send(listOf(stop))
+            delay(100)
+        }
+    }
 
     /** The pieces of sound in [f]: after 22 bytes, each has a 4-byte time, its length and its data. */
     fun pieces(f: ByteArray): List<ByteArray> {
