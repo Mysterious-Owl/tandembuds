@@ -197,6 +197,9 @@ object Pods {
 /** On/off options kept on the phone. */
 class Options(c: Context) {
     private val p = c.getSharedPreferences("options", Context.MODE_PRIVATE)
+    var hdMic by Flag("hdMic", false)
+    /** The Bluetooth call channel is closed for the HD microphone, and must be opened again. */
+    var callsClosed by Flag("callsClosed", false)
     var autoPause by Flag("autoPause")
     var quietWhenTalking by Flag("quietWhenTalking")
     // Off until turned on, because they need extra permissions.

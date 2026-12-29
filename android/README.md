@@ -12,6 +12,7 @@ Controls AirPods from an Android 17 phone without root. Made for a Galaxy S25 (O
 - A battery pop-up when the case opens. Off by default because it needs permission to show over other apps.
 - Pauses when a bud comes out and plays again when it goes back.
 - Lowers music while you talk.
+- HD microphone for recording and call apps (experimental, see below).
 - A home screen widget and a Quick Settings tile ("AirPods mode") to change mode or bring the AirPods here. They also show when
   Bluetooth is off or the AirPods are not connected. Add both from the app.
 - "Switch to laptop" hands the AirPods to a paired laptop that runs TandemBuds.
@@ -22,7 +23,24 @@ Controls AirPods from an Android 17 phone without root. Made for a Galaxy S25 (O
 The app starts when the AirPods connect to the phone and stops when they disconnect. It has no internet permission.
 Only one app can hold the AirPods control connection, so remove CAPod and LibrePods first.
 
-It does not improve the call microphone.
+## HD microphone
+
+Off by default. It gives apps that record, or make calls over the internet, the 64 kHz sound that Apple devices use, instead of
+16 kHz call sound. Normal phone calls are not changed.
+
+1. Install [Shizuku](https://shizuku.rikka.app/) and start it with its wireless debugging steps. No root is needed, but it has to
+   be started again after each restart of the phone.
+2. Turn on "HD microphone" in TandemBuds, tap Allow, and put an AirPod in your ear.
+
+While it is on:
+
+- The AirPods send sound only while an app records or you are in an app call.
+- App calls always play in the AirPods. The speaker button in the call app does not change that.
+- During an app call, the AirPods' normal Bluetooth call channel is closed. It is opened again afterwards.
+- Conversation Awareness is paused while the microphone is in use.
+
+Shizuku gives TandemBuds the same rights as a computer connected for debugging. TandemBuds uses them only for this.
+It relies on hidden Android calls, so a system update could break it.
 
 ## Build and install
 
@@ -37,5 +55,6 @@ The APK is signed with this PC's debug key. A build from another PC needs the ol
 
 The nod and shake detection and its test recordings come from CAPod. The other code is new, but the protocol knowledge comes from [CAPod](https://github.com/d4rken-org/capod) and
 [LibrePods](https://github.com/librepods-org/librepods), which are GPL-3.0. TandemBuds for Android is GPL-3.0 too (see [LICENSE](../LICENSE)).
-It uses [AndroidHiddenApiBypass](https://github.com/LSPosed/AndroidHiddenApiBypass) (Apache 2.0).
+The microphone stream format was worked out by LibrePods.
+It uses [Shizuku-API](https://github.com/RikkaApps/Shizuku-API) (MIT) and [AndroidHiddenApiBypass](https://github.com/LSPosed/AndroidHiddenApiBypass) (Apache 2.0).
 Apple does not document this protocol, so an AirPods firmware update could break it.

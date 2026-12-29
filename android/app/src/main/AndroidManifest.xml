@@ -11,6 +11,9 @@
     <uses-feature android:name="android.hardware.bluetooth" />
     <uses-feature android:name="android.hardware.telephony" android:required="false" />
 
+    <!-- To tell whether Shizuku, which the HD microphone needs, is installed. -->
+    <queries><package android:name="moe.shizuku.privileged.api" /></queries>
+
     <application
         android:name=".App"
         android:allowBackup="false"
@@ -31,6 +34,14 @@
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
         <service android:name=".PodService" android:exported="false" android:foregroundServiceType="connectedDevice" />
+
+        <provider
+            android:name="rikka.shizuku.ShizukuProvider"
+            android:authorities="${applicationId}.shizuku"
+            android:enabled="true"
+            android:exported="true"
+            android:multiprocess="false"
+            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
 
         <!-- Bluetooth connection broadcasts wake the app, so nothing runs while the AirPods are away. -->
         <receiver android:name=".BluetoothReceiver" android:exported="true">

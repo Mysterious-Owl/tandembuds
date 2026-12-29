@@ -35,7 +35,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import kotlinx.coroutines.launch
+import rikka.shizuku.Shizuku
 
 class MainActivity : ComponentActivity() {
     private var allowed by mutableStateOf(false)
@@ -59,6 +61,7 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         allowed = Pods.canUseBluetooth(this)
         Pods.checkBluetooth(this)
+        HdMic.current?.update()
         Pods.startIfConnected(this)
     }
 }
@@ -92,6 +95,7 @@ private fun Screen(allowed: Boolean, recheck: () -> Unit) {
             s.link == Connection.READY -> Controls(s)
             s.link != Connection.CONNECTING -> NotConnected(s.link)
         }
+        HdMicrophone()
         Behaviour(s)
         if (allowed) Shortcuts()
     }
@@ -118,6 +122,54 @@ private fun Permission(done: () -> Unit) {
 private fun BluetoothOff() {
     val turnOn = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { }
     Section { Button({ turnOn.launch(Pods.turnOnBluetooth) }) { Text("Turn on Bluetooth") } }
+}
+
+@Composable
+private fun HdMicrophone() {
+    val c = LocalContext.current
+    val o = remember { Options(c) }
+    var on by remember { mutableStateOf(o.hdMic) }
+    val live by HdMic.status.collectAsState()
+    var checks by remember { mutableIntStateOf(0) }
+    // Shizuku is set up in another app, so look again on return.
+    LifecycleResumeEffect(Unit) { checks++; onPauseOrDispose { } }
+    DisposableEffect(Unit) {
+        val came = Shizuku.OnBinderReceivedListener { checks++ }
+        val answered = Shizuku.OnRequestPermissionResultListener { _, _ -> checks++ }
+        Shizuku.addBinderReceivedListenerSticky(came)
+        Shizuku.addRequestPermissionResultListener(answered)
+        onDispose { Shizuku.removeBinderReceivedListener(came); Shizuku.removeRequestPermissionResultListener(answered) }
+    }
+    val setup = remember(on, checks, live) { HdMic.setup(c, o) }
+    Section {
+        Toggle("HD microphone", "Calls and voice notes use the AirPods' better sound", on) { on = it; o.hdMic = it; HdMic.current?.update() }
+        fun open(uri: String) = c.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(uri)))
+        if (on) when (setup) {
+            MicStatus.NO_SHIZUKU -> Step("This needs the free Shizuku app.", "Get Shizuku") { open("https://shizuku.rikka.app/download/") }
+            MicStatus.SHIZUKU_STOPPED -> Step("Shizuku is not running. Start it there; this is needed again after each restart of the phone.", "Open Shizuku") {
+                c.packageManager.getLaunchIntentForPackage(HdMic.SHIZUKU)?.let(c::startActivity)
+            }
+            MicStatus.NOT_ALLOWED -> Step("Allow TandemBuds to use Shizuku.", "Allow") {
+                if (Shizuku.shouldShowRequestPermissionRationale()) c.packageManager.getLaunchIntentForPackage(HdMic.SHIZUKU)?.let(c::startActivity)
+                else Shizuku.requestPermission(1)
+            }
+            else -> Text(
+                when (live) {
+                    MicStatus.READY -> "Ready. It starts when an app records or you join a call."
+                    MicStatus.IN_USE -> "In use now."
+                    MicStatus.FAILED -> "The AirPods' sound did not start, so apps use their usual microphone."
+                    else -> "Put an AirPod in your ear to use it."
+                }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (on) Text("App calls then always play in the AirPods, not the speaker. Normal phone calls are not changed.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun Step(text: String, button: String, act: () -> Unit) {
+    Text(text, style = MaterialTheme.typography.bodyMedium)
+    OutlinedButton(act) { Text(button) }
 }
 
 @Composable

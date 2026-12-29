@@ -56,6 +56,7 @@ class PodService : Service() {
     @Volatile private var socket: BluetoothSocket? = null
 
     private var server: BluetoothServerSocket? = null
+    private var mic: HdMic? = null
 
     private var volumeBefore: Int? = null
     private var volumeLowered = 0
@@ -101,6 +102,7 @@ class PodService : Service() {
         if (device == null) {
             device = d
             Pods.state.value = PodState(link = Connection.CONNECTING, name = d.alias ?: d.name ?: "AirPods", case = options.lastCase)
+            mic = HdMic(applicationContext, d, options)
             main.launch { Pods.state.collect(::onState) }
             io.launch { stayConnected(d) }
             startCaseScan()
@@ -114,6 +116,7 @@ class PodService : Service() {
     }
 
     override fun onDestroy() {
+        mic?.close()
         Pods.sender = null
         restoreVolume()
         unregisterReceiver(disconnects)
@@ -213,6 +216,7 @@ class PodService : Service() {
                 }
                 val frame = buffer.copyOf(n)
                 Aap.describe(frame)?.let { Log.i(Pods.TAG, it) }
+                if (MicStream.isFrame(frame)) { mic?.add(frame); continue }
                 val turn = Motion.sample(frame, Pods.state.value.motionService)
                 if (turn != null) { Pods.motion.tryEmit(Triple(turn.first, turn.second, SystemClock.elapsedRealtime())); continue }
                 Motion.service(frame)?.let { id ->
@@ -264,6 +268,7 @@ class PodService : Service() {
             }
         }
         card.update(s)
+        mic?.update()
         // With both buds out of the ears and one in the case, the AirPods can only have connected because the case was opened.
         if (!caseChecked && s.link == Connection.READY && s.inCase != null && (s.left ?: s.right) != null) {
             caseChecked = true

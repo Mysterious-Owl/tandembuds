@@ -21,14 +21,14 @@ android {
             signingConfig = signingConfigs.getByName("debug")
             isMinifyEnabled = true
             isShrinkResources = true
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    buildFeatures { compose = true }
+    buildFeatures { compose = true; aidl = true }
 }
 
 dependencies {
@@ -39,5 +39,8 @@ dependencies {
     implementation("androidx.core:core-ktx:1.19.0")
     // Some Android 17 builds reject the official API for the AirPods channel, so the app needs the older hidden one.
     implementation("org.lsposed.hiddenapibypass:hiddenapibypass:6.2")
+    // Runs MicHelper with debug (ADB) rights, for the HD microphone.
+    implementation("dev.rikka.shizuku:api:13.1.5")
+    implementation("dev.rikka.shizuku:provider:13.1.5")
     testImplementation("junit:junit:4.13.2")
 }
