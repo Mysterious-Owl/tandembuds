@@ -40,6 +40,8 @@ While it is on:
 - During an app call, the AirPods' normal Bluetooth call channel is closed. It is opened again afterwards.
 - Conversation Awareness is paused while the microphone is in use.
 
+Shizuku needs USB or wireless debugging, and some bank apps refuse to open while that is on. The voice recorder does not need it.
+
 Shizuku gives TandemBuds the same rights as a computer connected for debugging. TandemBuds uses them only for this.
 It relies on hidden Android calls, so a system update could break it.
 
