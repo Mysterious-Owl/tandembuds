@@ -20,6 +20,7 @@ namespace TandemBuds
         public bool CaseOpen;
         /// <summary>The case level is remembered from earlier, because no bud is in the case now.</summary>
         public bool CaseRemembered;
+        public DateTime? CaseSeenAt;
 
         public int InEarCount { get { return (LeftInEar ? 1 : 0) + (RightInEar ? 1 : 0); } }
 

@@ -35,6 +35,8 @@ namespace TandemBuds
                 bool v;
                 int n;
                 if (p.Length == 2 && p[0] == "LastCase" && int.TryParse(p[1], out n)) lastCase = n;
+                long ticks;
+                if (p.Length == 2 && p[0] == "LastCaseAt" && long.TryParse(p[1], out ticks) && ticks > 0 && ticks < DateTime.MaxValue.Ticks) LastCaseAt = new DateTime(ticks);
                 if (p.Length == 2 && shortcuts.ContainsKey(p[0])) shortcuts[p[0]] = p[1];
                 if (p.Length == 2 && values.ContainsKey(p[0]) && bool.TryParse(p[1], out v)) values[p[0]] = v;
             }
@@ -46,8 +48,15 @@ namespace TandemBuds
         public int? LastCase
         {
             get { return lastCase; }
-            set { if (lastCase != value) lock (values) { lastCase = value; Save(); } }
+            set
+            {
+                if (lastCase == value && DateTime.Now - LastCaseAt < TimeSpan.FromMinutes(1)) return;
+                lock (values) { lastCase = value; LastCaseAt = DateTime.Now; Save(); }
+            }
         }
+
+        /// <summary>When the case last reported, or null if not known.</summary>
+        public DateTime? LastCaseAt { get; private set; }
 
         void Save()
         {
@@ -55,6 +64,7 @@ namespace TandemBuds
             foreach (var kv in values) lines.Add(kv.Key + "=" + kv.Value);
             foreach (var kv in shortcuts) lines.Add(kv.Key + "=" + kv.Value);
             if (lastCase.HasValue) lines.Add("LastCase=" + lastCase);
+            if (LastCaseAt.HasValue) lines.Add("LastCaseAt=" + LastCaseAt.Value.Ticks);
             Directory.CreateDirectory(Path.GetDirectoryName(FilePath));
             File.WriteAllLines(FilePath, lines);
         }

@@ -10,6 +10,8 @@ import android.bluetooth.BluetoothProfile
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.text.format.DateFormat
+import android.text.format.DateUtils
 import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -197,7 +199,18 @@ class Options(c: Context) {
     /** The case only reports while a bud is inside, so its level is kept for the next connection. */
     var lastCase: Battery?
         get() = p.getInt("lastCase", -1).takeIf { it >= 0 }?.let { Battery(it, charging = false, remembered = true) }
-        set(b) { if (b != null && b.percent != p.getInt("lastCase", -1)) p.edit().putInt("lastCase", b.percent).apply() }
+        set(b) {
+            val now = System.currentTimeMillis()
+            if (b != null && (b.percent != p.getInt("lastCase", -1) || now - p.getLong("lastCaseAt", 0) > 60_000))
+                p.edit().putInt("lastCase", b.percent).putLong("lastCaseAt", now).apply()
+        }
+
+    /** When the case last reported: the time if that was today, otherwise the date. */
+    fun lastCaseTime(c: Context): String {
+        val at = p.getLong("lastCaseAt", 0)
+        if (at == 0L) return "known"
+        return if (DateUtils.isToday(at)) DateFormat.getTimeFormat(c).format(at) else DateUtils.formatDateTime(c, at, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_MONTH)
+    }
 
     private inner class Flag(val key: String, val default: Boolean = true) {
         operator fun getValue(o: Any?, k: Any?) = p.getBoolean(key, default)

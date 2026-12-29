@@ -5,7 +5,7 @@ Use AirPods properly on a Windows laptop and an Android phone. Two small, free a
 | | [Windows](windows/) | [Android](android/) |
 |---|---|---|
 | Battery for left, right and case | In 10% steps | Exact |
-| Case battery when both buds are out | Last known level | Last known level |
+| Case battery when both buds are out | Last known level and when | Last known level and when |
 | Pause when a bud comes out, resume when it goes back | Yes | Yes |
 | Low battery alerts at 20% and 10% | Yes | No |
 | Noise Cancellation, Adaptive, Transparency | No | Yes |

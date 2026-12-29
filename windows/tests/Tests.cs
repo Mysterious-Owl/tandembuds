@@ -117,6 +117,8 @@ static class Tests
         Check("20% once", false, b.Update("L", new Cell { Battery = 20 }));
         Check("10% warns", true, b.Update("L", new Cell { Battery = 10 }));
         Check("charging quiet", false, b.Update("L", new Cell { Battery = 10, Charging = true }));
+        Check("last known today", "Last known\n" + DateTime.Today.ToShortTimeString(), View.LastKnown(DateTime.Today));
+        Check("last known before", "Last known\n5 Jan", View.LastKnown(new DateTime(2020, 1, 5)));
         Check("describe shortcut", "Ctrl+Alt+A", Hotkeys.Describe(ModifierKeys.Control | ModifierKeys.Alt, Key.A));
         Check("Shift is not enough", null, Hotkeys.Describe(ModifierKeys.Shift, Key.A));
         Check("Ctrl still held", null, Hotkeys.Describe(ModifierKeys.Control, Key.LeftCtrl));
@@ -145,7 +147,7 @@ static class Tests
             var v = new View(compact);
             v.ShowStatus("AirPods", "AirPods 5 · Connected", new PodStatus
             {
-                Left = new Cell { Battery = 90 }, Right = new Cell { Battery = 20 }, Case = new Cell { Battery = 60, Charging = true }, LeftInEar = true
+                Left = new Cell { Battery = 90 }, Right = new Cell { Battery = 20 }, Case = new Cell { Battery = 60 }, CaseRemembered = true, CaseSeenAt = DateTime.Today.AddHours(9.5), LeftInEar = true
             });
             v.Get<System.Windows.Controls.Slider>("Volume").Value = 54;
             v.Get<System.Windows.Controls.Button>("KeyConnect").Content = "Ctrl+Alt+A";

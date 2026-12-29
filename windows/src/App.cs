@@ -300,7 +300,7 @@ namespace TandemBuds
             bool wasOpen = pods != null && Fresh && pods.CaseOpen;
             // The case only reports while a bud is inside, so keep its last known level.
             if (s.Case.Battery.HasValue) settings.LastCase = s.Case.Battery;
-            else if (settings.LastCase.HasValue) { s.Case.Battery = settings.LastCase; s.CaseRemembered = true; }
+            else if (settings.LastCase.HasValue) { s.Case.Battery = settings.LastCase; s.CaseRemembered = true; s.CaseSeenAt = settings.LastCaseAt; }
             pods = s;
             podsAt = DateTime.UtcNow;
 

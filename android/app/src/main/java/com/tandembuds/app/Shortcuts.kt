@@ -85,7 +85,7 @@ class PodWidget : AppWidgetProvider() {
             val ready = s.link == Connection.READY
             val moving = Pods.moving.value
             val v = RemoteViews(c.packageName, R.layout.widget)
-            v.setTextViewText(R.id.battery, moving?.label ?: if (ready) PodService.batteryLine(s).ifEmpty { s.name } else if (s.link == Connection.CONNECTING) "Connecting…" else "Tap ⇄ to use here")
+            v.setTextViewText(R.id.battery, moving?.label ?: if (ready) PodService.batteryLine(c, s).ifEmpty { s.name } else if (s.link == Connection.CONNECTING) "Connecting…" else "Tap ⇄ to use here")
             for (id in listOf(R.id.nc, R.id.adaptive, R.id.transparency)) v.setViewVisibility(id, if (ready && s.mode != null) View.VISIBLE else View.GONE)
             val move = if (ready) "Switch to laptop" else "Use on this phone"
             v.setContentDescription(R.id.move, move)

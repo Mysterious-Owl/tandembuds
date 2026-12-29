@@ -343,7 +343,8 @@ private fun BatteryTile(name: String, b: Battery?, modifier: Modifier) {
                 color = if (low) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
                 drawStopIndicator = {},
             )
-            Text(if (b?.charging == true) "Charging" else if (b?.remembered == true) "Last known" else " ", style = MaterialTheme.typography.labelSmall)
+            Text(if (b?.charging == true) "Charging" else if (b?.remembered == true) "Last known\n${Options(LocalContext.current).lastCaseTime(LocalContext.current).takeIf { it != "known" }.orEmpty()}".trim() else " ",
+                style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.Center)
         }
     }
 }

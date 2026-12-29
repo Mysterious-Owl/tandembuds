@@ -348,7 +348,9 @@ class PodService : Service() {
         fun openApp(c: Context): PendingIntent =
             PendingIntent.getActivity(c, 0, Intent(c, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
 
-        fun batteryLine(s: PodState) = listOf("L" to s.left, "R" to s.right, "Case" to s.case)
-            .mapNotNull { (n, b) -> b?.let { "$n ${it.percent}%" + if (it.charging) "⚡" else "" } }.joinToString("  ·  ")
+        fun batteryLine(c: Context, s: PodState) = listOf("L" to s.left, "R" to s.right, "Case" to s.case)
+            .mapNotNull { (n, b) ->
+                b?.let { "$n ${it.percent}%" + if (it.charging) "⚡" else if (it.remembered) " (last ${Options(c).lastCaseTime(c)})" else "" }
+            }.joinToString("  ·  ")
     }
 }

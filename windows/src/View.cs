@@ -65,7 +65,14 @@ namespace TandemBuds
             if (s == null) s = new PodStatus();
             SetCell(left, "Left", s.Left, s.LeftInEar ? "In ear" : "");
             SetCell(right, "Right", s.Right, s.RightInEar ? "In ear" : "");
-            SetCell(box, "Case", s.Case, s.CaseRemembered ? "Last known" : "");
+            SetCell(box, "Case", s.Case, s.CaseRemembered ? LastKnown(s.CaseSeenAt) : "");
+        }
+
+        /// <summary>The time if that was today, otherwise the date.</summary>
+        public static string LastKnown(DateTime? at)
+        {
+            if (!at.HasValue) return "Last known";
+            return "Last known\n" + (at.Value.Date == DateTime.Today ? at.Value.ToShortTimeString() : at.Value.ToString("d MMM"));
         }
 
         static void SetCell(CellView v, string name, Cell c, string note)
@@ -101,7 +108,7 @@ namespace TandemBuds
 
         static TextBlock Text(double size, string brush)
         {
-            var t = new TextBlock { FontSize = size, HorizontalAlignment = HorizontalAlignment.Center };
+            var t = new TextBlock { FontSize = size, HorizontalAlignment = HorizontalAlignment.Center, TextAlignment = TextAlignment.Center };
             t.SetResourceReference(TextBlock.ForegroundProperty, brush);
             return t;
         }

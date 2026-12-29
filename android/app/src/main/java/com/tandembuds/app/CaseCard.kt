@@ -35,6 +35,7 @@ class CaseCard(private val c: Context) {
     fun update(s: PodState) {
         val v = view ?: return
         v.findViewById<TextView>(R.id.name).text = s.name
+        v.findViewById<TextView>(R.id.case_label).text = if (s.case?.remembered == true) "Case, last ${Options(c).lastCaseTime(c)}" else "Case"
         for ((id, part) in listOf(R.id.left to s.left, R.id.right to s.right, R.id.case_level to s.case))
             v.findViewById<TextView>(id).text = part?.let { "${it.percent}%" + if (it.charging) "⚡" else "" } ?: "–"
     }
