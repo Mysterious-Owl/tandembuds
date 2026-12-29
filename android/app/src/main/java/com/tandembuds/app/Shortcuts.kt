@@ -127,6 +127,7 @@ class PodWidget : AppWidgetProvider() {
             v.setTextViewText(R.id.battery, when {
                 !bluetooth -> "Bluetooth is off"
                 moving != null -> moving.label
+                Recorder.state.value.on -> "● Recording"
                 ready -> PodService.batteryLine(c, s).ifEmpty { s.name }
                 s.link == Connection.CONNECTING -> "Connecting…"
                 else -> "AirPods not connected"

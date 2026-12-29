@@ -14,7 +14,8 @@ Use AirPods properly on a Windows laptop and an Android phone. Two small, free a
 | Press speed, press and hold time, call presses | No | Yes, if the AirPods report them |
 | Pause when you fall asleep | No | Yes, if the AirPods report it |
 | Nod to answer a call, shake your head to decline | No | Yes, phone calls only |
-| HD microphone for recording and call apps | No | Experimental, needs [Shizuku](https://shizuku.rikka.app/) |
+| HD voice recorder | No | Yes, no extra setup |
+| HD microphone for other apps | No | Experimental, needs [Shizuku](https://shizuku.rikka.app/) |
 | Rename the AirPods | No | Yes |
 | Bring the AirPods to this device | Yes (Connect) | Yes (Use on this phone) |
 | Send the AirPods to the other device | No | Yes (Switch to laptop) |
@@ -37,6 +38,7 @@ Early version, made for AirPods 5, a Windows 11 laptop and a Galaxy S25. Other m
   So were press and hold time and call presses, which the AirPods kept after reconnecting. The AirPods send head motion, but
   nods and shakes have only been checked with recordings from other AirPods. Conversation Awareness, the equalizer, auto-pause,
   the case level, the case pop-up, sleep detection, renaming and the other AirPods settings have not been checked.
+- **Voice recorder (Android):** a recording from AirPods 5 worked on the S25.
 - **HD microphone (Android):** experimental. On the S25, the AirPods sent the sound, other apps recorded what the helper supplied,
   and the call channel closed and came back. These were checked separately, not yet together through Shizuku, and no real call
   app has been tried.
@@ -58,7 +60,7 @@ the other to let go. Only paired devices can send these requests.
 ## Microphone
 
 On a call, AirPods 5 offer Android and Windows 16 kHz voice only. Apple devices use a private, higher-quality microphone stream.
-The Android app can ask for that stream and offer it to other apps as their microphone. Android allows this only with debug (ADB)
+The Android app can record that stream to a file with no extra setup. It can also offer it to other apps as their microphone. Android allows this only with debug (ADB)
 rights, which the free Shizuku app can give without root. See the [Android notes](android/README.md#hd-microphone).
 The Windows app cannot, because Windows does not let apps reach that Bluetooth channel.
 

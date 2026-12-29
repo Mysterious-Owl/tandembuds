@@ -12,7 +12,8 @@ Controls AirPods from an Android 17 phone without root. Made for a Galaxy S25 (O
 - A battery pop-up when the case opens. Off by default because it needs permission to show over other apps.
 - Pauses when a bud comes out and plays again when it goes back.
 - Lowers music while you talk.
-- HD microphone for recording and call apps (experimental, see below).
+- Voice recorder that uses the AirPods' HD sound. Recordings are M4A files in Recordings/TandemBuds, ready to share.
+- HD microphone for other apps, including calls (experimental, see below).
 - A home screen widget and a Quick Settings tile ("AirPods mode") to change mode or bring the AirPods here. They also show when
   Bluetooth is off or the AirPods are not connected. Add both from the app.
 - "Switch to laptop" hands the AirPods to a paired laptop that runs TandemBuds.

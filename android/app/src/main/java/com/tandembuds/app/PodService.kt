@@ -116,6 +116,7 @@ class PodService : Service() {
     }
 
     override fun onDestroy() {
+        Recorder.stop()
         mic?.close()
         Pods.sender = null
         restoreVolume()
@@ -216,7 +217,7 @@ class PodService : Service() {
                 }
                 val frame = buffer.copyOf(n)
                 Aap.describe(frame)?.let { Log.i(Pods.TAG, it) }
-                if (MicStream.isFrame(frame)) { mic?.add(frame); continue }
+                if (MicStream.isFrame(frame)) { mic?.add(frame); Recorder.add(frame); continue }
                 val turn = Motion.sample(frame, Pods.state.value.motionService)
                 if (turn != null) { Pods.motion.tryEmit(Triple(turn.first, turn.second, SystemClock.elapsedRealtime())); continue }
                 Motion.service(frame)?.let { id ->

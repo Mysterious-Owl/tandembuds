@@ -3,12 +3,16 @@ package com.tandembuds.app
 import android.Manifest
 import android.app.StatusBarManager
 import android.appwidget.AppWidgetManager
+import android.content.ActivityNotFoundException
+import android.content.ClipData
 import android.content.ComponentName
 import android.content.Intent
 import android.graphics.drawable.Icon
 import android.net.Uri
 import android.os.Bundle
+import android.os.SystemClock
 import android.provider.Settings
+import android.text.format.DateUtils
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -36,7 +40,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import rikka.shizuku.Shizuku
 
 class MainActivity : ComponentActivity() {
@@ -95,6 +102,7 @@ private fun Screen(allowed: Boolean, recheck: () -> Unit) {
             s.link == Connection.READY -> Controls(s)
             s.link != Connection.CONNECTING -> NotConnected(s.link)
         }
+        if (allowed) VoiceRecorder(s.link == Connection.READY)
         HdMicrophone()
         Behaviour(s)
         if (allowed) Shortcuts()
@@ -122,6 +130,48 @@ private fun Permission(done: () -> Unit) {
 private fun BluetoothOff() {
     val turnOn = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { }
     Section { Button({ turnOn.launch(Pods.turnOnBluetooth) }) { Text("Turn on Bluetooth") } }
+}
+
+@Composable
+private fun VoiceRecorder(connected: Boolean) {
+    val c = LocalContext.current
+    val r by Recorder.state.collectAsState()
+    var saved by remember { mutableStateOf(emptyList<Recording>()) }
+    var all by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf<Recording?>(null) }
+    LaunchedEffect(r.changes) { saved = withContext(Dispatchers.IO) { Recorder.list(c) } }
+    if (!connected && !r.on && saved.isEmpty()) return
+    Section("Voice recorder") {
+        Text("Records in HD with the AirPods' microphone.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (r.on) {
+            var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
+            LaunchedEffect(Unit) { while (true) { now = SystemClock.elapsedRealtime(); delay(250) } }
+            Button(Recorder::stop, colors = ButtonDefaults.buttonColors(MaterialTheme.colorScheme.error, MaterialTheme.colorScheme.onError)) {
+                Text(r.since?.let { "Stop  ·  ${DateUtils.formatElapsedTime(maxOf(0, now - it) / 1000)}" } ?: "Starting…")
+            }
+        } else if (connected) Button({ Recorder.start(c) }) { Text("Record") }
+        r.problem?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+        for (x in if (all) saved else saved.take(3)) Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(x.name.removePrefix("AirPods "), style = MaterialTheme.typography.bodyMedium)
+                Text(DateUtils.formatElapsedTime(x.ms / 1000), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            fun open(i: Intent) = try { c.startActivity(i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)) } catch (_: ActivityNotFoundException) { }
+            IconButton({ open(Intent(Intent.ACTION_VIEW).setDataAndType(x.uri, "audio/mp4")) }) { Icon(Icons.Rounded.PlayArrow, "Play") }
+            IconButton({
+                open(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("audio/mp4").putExtra(Intent.EXTRA_STREAM, x.uri)
+                    .apply { clipData = ClipData.newRawUri(null, x.uri) }.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), null))
+            }) { Icon(Icons.Rounded.Share, "Share") }
+            IconButton({ deleting = x }) { Icon(Icons.Rounded.Delete, "Delete") }
+        }
+        if (saved.size > 3) TextButton({ all = !all }) { Text(if (all) "Show fewer" else "Show all ${saved.size}") }
+        if (saved.isNotEmpty()) Text("Saved in Recordings/TandemBuds.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    deleting?.let { x ->
+        AlertDialog({ deleting = null }, title = { Text("Delete this recording?") }, text = { Text(x.name) },
+            confirmButton = { TextButton({ Recorder.delete(c, x); deleting = null }) { Text("Delete") } },
+            dismissButton = { TextButton({ deleting = null }) { Text("Cancel") } })
+    }
 }
 
 @Composable
