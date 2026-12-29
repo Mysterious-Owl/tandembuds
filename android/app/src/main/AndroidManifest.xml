@@ -12,6 +12,7 @@
     <uses-feature android:name="android.hardware.telephony" android:required="false" />
 
     <application
+        android:name=".App"
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:label="TandemBuds"
@@ -26,12 +27,16 @@
             </intent-filter>
         </activity>
 
+        <activity android:name=".TurnOnActivity" android:exported="false" android:excludeFromRecents="true" android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
         <service android:name=".PodService" android:exported="false" android:foregroundServiceType="connectedDevice" />
 
         <!-- Bluetooth connection broadcasts wake the app, so nothing runs while the AirPods are away. -->
         <receiver android:name=".BluetoothReceiver" android:exported="true">
             <intent-filter>
                 <action android:name="android.bluetooth.device.action.ACL_CONNECTED" />
+                <action android:name="android.bluetooth.device.action.ACL_DISCONNECTED" />
             </intent-filter>
         </receiver>
         <receiver android:name=".ModeReceiver" android:exported="false" />

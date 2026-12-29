@@ -12,7 +12,8 @@ Controls AirPods from an Android 17 phone without root. Made for a Galaxy S25 (O
 - A battery pop-up when the case opens. Off by default because it needs permission to show over other apps.
 - Pauses when a bud comes out and plays again when it goes back.
 - Lowers music while you talk.
-- A home screen widget and a Quick Settings tile ("AirPods mode") to change mode or bring the AirPods here. Add both from the app.
+- A home screen widget and a Quick Settings tile ("AirPods mode") to change mode or bring the AirPods here. They also show when
+  Bluetooth is off or the AirPods are not connected. Add both from the app.
 - "Switch to laptop" hands the AirPods to a paired laptop that runs TandemBuds.
 - No notification. Android lists the app under active apps while the AirPods are connected.
 

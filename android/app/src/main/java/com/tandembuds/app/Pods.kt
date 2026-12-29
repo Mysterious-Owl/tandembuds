@@ -3,6 +3,7 @@ package com.tandembuds.app
 import android.Manifest
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothA2dp
+import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothHeadset
 import android.bluetooth.BluetoothManager
@@ -86,6 +87,12 @@ object Pods {
             send(listOf(Motion.control(service, ++motionRequests, start = false)))
         }
     }
+
+    /** Whether Bluetooth is on, for the screen. */
+    val bluetooth = MutableStateFlow(true)
+    fun checkBluetooth(c: Context): Boolean =
+        (c.getSystemService(BluetoothManager::class.java).adapter?.isEnabled == true).also { bluetooth.value = it }
+    val turnOnBluetooth get() = Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE)
 
     fun canAnswerCalls(c: Context) = CALL_PERMISSIONS.all { granted(c, it) }
     val CALL_PERMISSIONS = arrayOf(Manifest.permission.READ_PHONE_STATE, Manifest.permission.ANSWER_PHONE_CALLS)

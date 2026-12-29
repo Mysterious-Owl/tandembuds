@@ -8,6 +8,9 @@
         <ImageView android:id="@+id/adaptive" style="@style/WidgetButton" android:src="@drawable/ic_adaptive" android:contentDescription="Adaptive" />
         <ImageView android:id="@+id/transparency" style="@style/WidgetButton" android:src="@drawable/ic_transparency" android:contentDescription="Transparency" />
         <ImageView android:id="@+id/move" style="@style/WidgetButton" android:src="@drawable/ic_move" />
+        <TextView android:id="@+id/connect" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1"
+            android:layout_marginHorizontal="24dp" android:layout_marginVertical="4dp" android:gravity="center" android:background="@drawable/widget_on"
+            android:textSize="14sp" android:textStyle="bold" android:textColor="@color/widget_text" android:visibility="gone" />
         <ProgressBar android:id="@+id/busy" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1"
             android:padding="6dp" android:indeterminate="true" android:visibility="gone" />
     </LinearLayout>

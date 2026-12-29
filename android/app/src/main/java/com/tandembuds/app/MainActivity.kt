@@ -58,6 +58,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         allowed = Pods.canUseBluetooth(this)
+        Pods.checkBluetooth(this)
         Pods.startIfConnected(this)
     }
 }
@@ -65,6 +66,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun Screen(allowed: Boolean, recheck: () -> Unit) {
     val s by Pods.state.collectAsState()
+    val bluetooth by Pods.bluetooth.collectAsState()
     Column(
         Modifier.verticalScroll(rememberScrollState()).safeDrawingPadding().padding(horizontal = 20.dp, vertical = 24.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -75,7 +77,7 @@ private fun Screen(allowed: Boolean, recheck: () -> Unit) {
                 if (s.link == Connection.READY) Rename(s.name)
             }
             Text(
-                when (s.link) {
+                if (!bluetooth) "Bluetooth is off" else when (s.link) {
                     Connection.READY -> when (s.worn) { 2 -> "Connected · both in ear"; 1 -> "Connected · one in ear"; else -> "Connected" }
                     Connection.CONNECTING -> "Connecting…"
                     Connection.FAILED -> "Could not open the control connection"
@@ -86,6 +88,7 @@ private fun Screen(allowed: Boolean, recheck: () -> Unit) {
         }
         when {
             !allowed -> Permission(recheck)
+            !bluetooth -> BluetoothOff()
             s.link == Connection.READY -> Controls(s)
             s.link != Connection.CONNECTING -> NotConnected(s.link)
         }
@@ -109,6 +112,12 @@ private fun Permission(done: () -> Unit) {
             else ask.launch(arrayOf(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN))
         }) { Text(if (refused) "Open app settings" else "Allow") }
     }
+}
+
+@Composable
+private fun BluetoothOff() {
+    val turnOn = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { }
+    Section { Button({ turnOn.launch(Pods.turnOnBluetooth) }) { Text("Turn on Bluetooth") } }
 }
 
 @Composable
